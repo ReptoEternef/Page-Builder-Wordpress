@@ -5,15 +5,7 @@
     
     <div class="obwp-block-body">
 
-        <!-- Options système (layouts, contexte couleur, etc.) -->
-        <?php if (!empty($this->layouts) || in_array('color_context', $this->fields)): ?>
-        <div class="obwp-system-options">
-            <?php 
-            obwp_dropdown($this, 'layout');
-            obwp_dropdown($this, 'color_context');
-            ?>
-        </div>
-        <?php endif; ?>
+        <?php include_block_options('top_default', true, true, $this); ?>
         
         <!-- Champs de contenu principal -->
         <div class="obwp-content-fields">
@@ -39,15 +31,7 @@
         </div>
         <?php endif; ?>
         
-        <!-- Full Width Option -->
-        <?php if (in_array('full-width', $this->fields)): ?>
-        <div class="obwp-full-width-option">
-            <label class="obwp-checkbox-label">
-                <input type="checkbox" name="full-width">
-                <span class="prevent-select change-cursor">Pleine largeur</span>
-            </label>
-        </div>
-        <?php endif; ?>
+        <?php include_block_options('bottom_default', false, true, $this) ?>
     </div>
 </div>
 

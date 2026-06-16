@@ -149,6 +149,40 @@ function obwp_dropdown($object, $option) {
     <?php
 }
 
+/** 
+ * Easily include top and bottom template option parts of blocks, default or custom. Avoids having a different one for each blocks.
+ * Enter file's name as a string, with or without php extension.
+ */
+function include_block_options(string $file_name, bool $is_on_top, bool $in_parent_theme, object $block) {
+    // check if it's in parent or child theme
+    $base_path = '';
+    if ($in_parent_theme) {
+        $base_path = get_template_directory() . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'partials' . DIRECTORY_SEPARATOR . 'block_options';
+
+    } else {
+        $base_path = get_stylesheet_directory() . DIRECTORY_SEPARATOR . 'templates' . DIRECTORY_SEPARATOR . 'partials' . DIRECTORY_SEPARATOR . 'block_options';
+    }
+
+    // check file extension, send a warning if it's wrong
+    $file_ext = pathinfo($file_name, PATHINFO_EXTENSION);
+    if (!$file_ext) {
+        $file_name = $file_name . '.php';
+    }
+
+    // construct complete path
+    $file_path = $base_path . DIRECTORY_SEPARATOR . $file_name;
+
+    if (file_exists($file_path)) {
+        include($file_path);
+    }
+    elseif (!file_exists($file_path) && $in_parent_theme === false) {
+        include_block_options($file_name, $is_on_top, true, $block);
+    }
+    else {
+        echo 'WARNING : File or directory does not exists > ' . $file_path;
+    }
+}
+
 function obwp_get_available_langs() {
     $options = get_option('obwp_options', []);
     $langs = $options['available_langs'] ?? [];

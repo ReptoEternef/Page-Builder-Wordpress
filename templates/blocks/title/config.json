@@ -11,5 +11,8 @@
     "layouts" : [
         "default",
         "separator"
+    ],
+    "options" : [
+        "custom_classes"
     ]
 }

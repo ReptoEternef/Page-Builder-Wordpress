@@ -56,7 +56,7 @@ function render_admin_UI($post) {
         foreach ($page_blocks as $block) {
             $type = $block['type'] ?? '';
             if (isset($blocks_library[$type])) {
-                $blocks_library[$type]->renderAdmin($block['values'] ?? []);
+                $blocks_library[$type]->SetValues($block['values'] ?? []);
             }
         }
     }

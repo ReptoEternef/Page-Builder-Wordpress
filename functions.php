@@ -17,7 +17,7 @@
 function obwp_get_library() {
     $blocks_library = [];
     
-    // 1. Charger les blocs du thème ENFANT EN PREMIER
+    // first of, load from child theme if block exists there
     if (is_child_theme()) {
         $child_blocks_dir = get_stylesheet_directory() . '/templates/blocks';
         if (is_dir($child_blocks_dir)) {
@@ -25,7 +25,7 @@ function obwp_get_library() {
         }
     }
     
-    // 2. Charger les blocs du parent (les blocs déjà chargés par l'enfant seront skipés)
+    // if not already loaded from child theme, then load parent's blocks
     $parent_blocks_dir = get_template_directory() . '/templates/blocks';
     if (is_dir($parent_blocks_dir)) {
         $blocks_library = obwp_scan_blocks_directory($parent_blocks_dir, $blocks_library, 'parent');
@@ -40,7 +40,7 @@ function obwp_scan_blocks_directory($blocks_dir, $blocks_library = [], $source =
         $block_name = basename($block_folder);
         $class_name = ucfirst($block_name);
 
-        // Classe déjà chargée (vient de l'enfant si on est côté parent, ou d'un require précédent)
+        // Si classe déjà chargée (vient de l'enfant si on est côté parent, ou d'un require précédent)
         // On instancie si pas encore fait, puis on skip le require
         if (class_exists($class_name)) {
             if (!isset($blocks_library[$block_name])) {
@@ -49,7 +49,7 @@ function obwp_scan_blocks_directory($blocks_dir, $blocks_library = [], $source =
             continue;
         }
 
-        // Classe pas encore chargée, on require et on instancie
+        // Si classe pas encore chargée, on require et on instancie
         $class_path = $block_folder . '/' . $class_name . '.php';
         if (file_exists($class_path)) {
             require_once $class_path;

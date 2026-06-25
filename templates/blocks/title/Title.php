@@ -20,7 +20,8 @@ class Title extends Block {
             [],   // values
             0,    // display_order
             '',   // id
-            $json_config['options'] ?? []
+            $json_config['options'] ?? [],
+            $json_config['option_fields'] ?? []
         );
     }
 

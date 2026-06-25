@@ -213,6 +213,8 @@ class Block {
         if (this.type !== 'root') {
             this.html = blocksLibrary[this.type].html;
             this.fields = blocksLibrary[this.type].fields;
+            this.option_fields = blocksLibrary[this.type].option_fields;
+            this.options = blocksLibrary[this.type].options;
             this.displayName = blocksLibrary[this.type].display_name;
             this.wys = [];
             this.addFieldBtns = {};
@@ -245,16 +247,45 @@ class Block {
         }
     }
 
-    setFieldsElements() {
-        let fieldsWithDOM = {};
-        this.fields.forEach(field => {
+    /** @param {string} fieldType 
+     * Input a string to choose between 'fields' or 'option_fields'
+    */
+    setFieldsElements(fieldType) {
+        let fieldsFromDOM = {};
+        this[fieldType].forEach(field => {
             const selector = '[name="' + field + '"]';
             const fieldEl = this.DOM.querySelector(selector);
             
-            fieldsWithDOM[field] = fieldEl;
+            fieldsFromDOM[field] = fieldEl;
         });
         
-        this.fields = fieldsWithDOM;
+        this[fieldType] = fieldsFromDOM;
+    }
+
+    setFieldsTrad(fieldType, field, value) {
+        if (!Object.keys(this[fieldType]).includes(field)) {
+            return;
+        }
+        // Check if field needs to be translated or not
+        // first checks if it runs in the old or new way (old way being a simple array)
+        const fieldEl = this[fieldType][field]
+            ? this[fieldType][field]
+            : undefined;
+        const fieldTrad = fieldEl && fieldEl.dataset.fieldTrad
+            ? fieldEl.dataset.fieldTrad
+            : undefined;
+        
+        const isStatic = fieldTrad === "notrad" || staticFields.includes(field);
+        console.log(fieldTrad);
+        // on met à jour la valeur dans le bloc correspondant
+        if (!isStatic) {
+            const selectedLang = langSelector.value;
+
+            this.values[field] = this.values[field] || {};
+            this.values[field][selectedLang] = value;
+        } else {
+            this.values[field] = value;
+        }
     }
 
     setListener() {
@@ -283,38 +314,21 @@ class Block {
                 });
             }
 
-            // Check if field needs to be translated or not
-            // first checks if it runs in the old or new way (old way being a simple array)
-            const fieldEl = this.fields[field]
-                ? this.fields[field]
-                : undefined;
-            const fieldTrad = fieldEl && fieldEl.dataset.fieldTrad
-                ? fieldEl.dataset.fieldTrad
-                : undefined;
-            
-            const isStatic = fieldTrad === "notrad" || staticFields.includes(field);
-            // on met à jour la valeur dans le bloc correspondant
-            if (!isStatic) {
-                const selectedLang = langSelector.value;
+            this.setFieldsTrad('fields', field, value);
+            this.setFieldsTrad('option_fields', field, value);
 
-                this.values[field] = this.values[field] || {};
-                this.values[field][selectedLang] = value;
-
-            } else {
-                this.values[field] = value;
-            }
 
             const JSON = exportPageJSON();
             refreshSideJSON(JSON);
         })
     }
 
-    setValues() {
+    setValues(fieldType) {
         for (const fieldName in this.values) {
-            const fieldEl = this.fields[fieldName];
+            const fieldEl = this[fieldType][fieldName];
             if (!fieldEl) continue;
 
-            const fieldTrad = this.fields[fieldName]
+            const fieldTrad = this[fieldType][fieldName]
                 ? fieldEl.dataset.fieldTrad
                 : '';
             const value = staticFields.includes(fieldName) || fieldTrad === 'notrad'
@@ -458,14 +472,13 @@ function initBlocks(block, parent) {
     const values = block.values;
     const initBlock = addBlock(parent, block.type);
 
-    /* initBlock.setFieldsElements(); */
-
     initBlock.values = (!values || Array.isArray(values))
         ? {}
         : structuredClone(values);
 
 
-    initBlock.setValues();
+    initBlock.setValues('fields');
+    initBlock.setValues('option_fields');
     addFieldBtn(initBlock);
     
     for (const children of block.children) {
@@ -484,7 +497,8 @@ langSelector.addEventListener('change', () => {
     
     // Mettre à jour les valeurs affichées
     pageRoot.apply(block => {
-        block.setValues();
+        block.setValues('fields');
+        block.setValues('option_fields');
         
         // Mettre à jour aussi les dynamic fields
         for (const baseName in block.addFieldBtns) {
@@ -528,7 +542,8 @@ function addBlock(parentBlockArray, blockType, index = null) {
     
     // 2. structure visuelle
     renderBlock(block);    
-    block.setFieldsElements();
+    block.setFieldsElements('fields');
+    block.setFieldsElements('option_fields');
     initTinyFor(block.DOM);
     //addFieldBtn(block);
 
@@ -553,6 +568,7 @@ function renderBlock(blockInstance) {
 
     // Inject HTML
     singleBlockContainer.insertAdjacentHTML('beforeend', blockInstance.html);
+
     // Hide advanced options if the user is not an administrator
     if (userRole != 'administrator') {        
         const advancedOptions = singleBlockContainer.querySelectorAll('.obwp-advanced-options');
@@ -568,11 +584,9 @@ function renderBlock(blockInstance) {
     parentDOM.appendChild(singleBlockContainer);
 
 
+    blockInstance.setListener();
     if (blockInstance.type === 'container') {
-        blockInstance.setListener();
         containerBlock(blockInstance);
-    } else {
-        blockInstance.setListener();
     }
 
     // Set Textareas ready for WYSIWYG and give IDs

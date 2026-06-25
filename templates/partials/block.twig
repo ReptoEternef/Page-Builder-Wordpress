@@ -13,7 +13,7 @@
 {# full width #}
 
 {# CSS Classes #}
-{% if block.type == 'container' %}
+{% if block.values.css_classes is defined %}
 	{% set added_classes = block.values.css_classes %}
 {% else %}
 	{% set added_classes = '' %}
@@ -53,7 +53,6 @@
 
 {% elseif block.options['no-wrapper'] %}
 	{{ block.html|raw }}
-
 {% else %}
 	<div id="{{ block.id }}" class="block block-{{ block.type }} {{ block.values.color_context }} {{ container_full_width }}">
 		{{ block.html|raw }}

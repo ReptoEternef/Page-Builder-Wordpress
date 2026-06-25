@@ -1,5 +1,5 @@
 {% if values.layout == 'default' %}
-<div class="default-title">
+<div class="default-title {{ values.css_classes }}">
 	{{ values.title[lang] }}
 
 	{% if values.subtitle %}

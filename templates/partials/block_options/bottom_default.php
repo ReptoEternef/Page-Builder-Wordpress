@@ -12,9 +12,9 @@
 <?php endif; ?>
 
 <!-- Custom Classes -->
-<?php if (in_array('custom_classes', $block->options)): ?>
+<?php if (in_array('css_classes', $block->option_fields)): ?>
 <div class="obwp-advanced-options">
-    <input type="text" name="custom_classes" placeholder="Add classes" class="obwp-input-full" data-field-trad="notrad">
+    <input type="text" name="css_classes" placeholder="Add classes" class="obwp-input-full" data-field-trad="notrad">
 </div>
 <?php endif; ?>
 

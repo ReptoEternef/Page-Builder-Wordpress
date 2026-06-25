@@ -12,7 +12,7 @@
         "default",
         "separator"
     ],
-    "options" : [
-        "custom_classes"
+    "option_fields" : [
+        "css_classes"
     ]
 }

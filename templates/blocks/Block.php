@@ -11,6 +11,7 @@ abstract class Block {
     public string $html;
     protected string $block_path;
     public array $options;
+    public array $option_fields;
 
     public function __construct(
         $type,
@@ -20,7 +21,8 @@ abstract class Block {
         $values = [],
         $display_order = 0,
         $id = '',
-        $options = []
+        $options = [],
+        $option_fields = []
         ) {
         $this->type = $type;
         $this->display_name = $display_name;
@@ -30,6 +32,7 @@ abstract class Block {
         $this->display_order = $display_order;
         $this->id = $id;
         $this->options = $options;
+        $this->option_fields = $option_fields;
         
         // Déterminer le bon chemin (enfant prioritaire)
         $this->block_path = $this->resolveBlockPath();
@@ -58,13 +61,6 @@ abstract class Block {
     public function setValues($values) {
         $this->values = $values;
         return $this;
-    }
-
-    // Display block in admin
-    public function renderAdmin($values = [])
-    {
-        $this->setValues($values);
-        /* $data = array_merge($this->values, $this->normalizeData()); */
     }
 
     // Display block on site

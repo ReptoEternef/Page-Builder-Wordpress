@@ -1,6 +1,6 @@
 <?php
 
-abstract class Block {
+abstract class OBWP_Block {
     public string $type;
     public string $display_name;
     public array $fields;

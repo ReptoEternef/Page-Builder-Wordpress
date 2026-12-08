@@ -4,7 +4,7 @@ use Timber\Timber;
 
 require_once get_template_directory() . '/templates/blocks/Block.php';
 
-class Text extends Block {
+class OBWP_Text extends OBWP_Block {
 
     public function __construct()
     {

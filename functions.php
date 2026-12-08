@@ -38,22 +38,21 @@ function obwp_get_library() {
 function obwp_scan_blocks_directory($blocks_dir, $blocks_library = [], $source = 'parent') {
     foreach (glob($blocks_dir . '/*', GLOB_ONLYDIR) as $block_folder) {
         $block_name = basename($block_folder);
-        $class_name = ucfirst($block_name);
 
-        // Si classe déjà chargée (vient de l'enfant si on est côté parent, ou d'un require précédent)
-        // On instancie si pas encore fait, puis on skip le require
-        if (class_exists($class_name)) {
-            if (!isset($blocks_library[$block_name])) {
-                $blocks_library[$block_name] = new $class_name();
-            }
+        // Bloc déjà fourni par l'enfant (scanné avant le parent) : on garde sa surcharge
+        if (isset($blocks_library[$block_name])) {
             continue;
         }
 
-        // Si classe pas encore chargée, on require et on instancie
-        $class_path = $block_folder . '/' . $class_name . '.php';
+        // Fichier <Type>.php, classe OBWP_<Type> (préfixe pour éviter les collisions avec les plugins)
+        $file_name  = ucfirst($block_name);
+        $class_name = 'OBWP_' . $file_name;
+        $class_path = $block_folder . '/' . $file_name . '.php';
+
         if (file_exists($class_path)) {
             require_once $class_path;
-            if (class_exists($class_name)) {
+            // false : ne pas déclencher les autoloaders des plugins
+            if (class_exists($class_name, false)) {
                 $blocks_library[$block_name] = new $class_name();
             }
         }

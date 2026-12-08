@@ -5,14 +5,15 @@ SNIPPETS & TIPS
 
 à remplir :
     > nom du dossier (ex: 'hero', 'text', etc.)
-    > nom du fichier (doit correspondre au nom de la classe)
+    > nom du fichier : ucfirst(nom du dossier) . '.php' (ex: 'Hero.php')
+    > nom de la classe : 'OBWP_' + nom du fichier sans .php (ex: 'OBWP_Hero')
 */
 
 use Timber\Timber;
 
 require_once get_template_directory() . '/templates/blocks/Block.php';
 
-class EmptyTemplate extends Block {
+class OBWP_Empty extends OBWP_Block {
 
     public function __construct()
     {   

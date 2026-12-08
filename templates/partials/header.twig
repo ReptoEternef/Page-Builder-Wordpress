@@ -2,7 +2,7 @@
 
 
     <div class="header-title">
-        <a href="{{ site.link }}"><h1>ARIANE LE FOURNIS</h1></a>
+        <a href="{{ site.link }}"><h1>{{ site.name }}</h1></a>
     </div>
 
     {% if menu %}
@@ -13,11 +13,6 @@
                     <a href="{{ item.link }}">{{ item.title }}</a>
                 </li>
             {% endfor %}
-            </ul>
-            
-            <ul class="menu-social">
-                <li><a href="https://www.instagram.com/arianelefournis/" target="_blank">{% include 'images/icons/skill-icons--instagram.svg' %}</a></li>
-                <li><a href="https://www.facebook.com/ariane.chant.37" target="_blank">{% include 'images/icons/logos--facebook.svg' %}</a></li>
             </ul>
             
             <ul class="menu-lang">

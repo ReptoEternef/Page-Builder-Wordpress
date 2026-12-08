@@ -28,13 +28,15 @@ function refreshSideJSON(innerText) {
     
     //JSONtextEl.innerHTML = hiddenInput.value;
     stringifiedJSON = JSON.stringify(innerText, null, 2);
-    JSONtextEl.innerHTML = innerText;
+    // textContent : affiche le JSON brut, sans interpréter le HTML contenu dans les valeurs
+    JSONtextEl.textContent = innerText;
     //JSONtextEl.innerHTML = stringifiedJSON;
 }
 
 function uniqueID(blockType) {
-    const id = blockType + '-' + Math.random().toString(16).slice(10)
-    
+    // horodatage + aléatoire : évite les doublons (l'ancienne version ne gardait que 4-5 caractères)
+    const id = blockType + '-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+
     return id;
 }
 
@@ -43,16 +45,65 @@ function serializeBlock(block) {
         id: block.id,
         type: block.type,
         values: (block.values && !Array.isArray(block.values)) ? block.values : {},
-        children: block.children?.map(child => serializeBlock(child)) ?? []
+        children: block.unknown
+            ? (block.rawChildren ?? [])
+            : (block.children?.map(child => serializeBlock(child)) ?? [])
     };
 }
 
-function exportPageJSON() {
+// markChanged = false pour les mises à jour qui ne viennent pas d'une action de l'utilisateur
+// (NodeChange de TinyMCE : init, clic, déplacement du curseur)
+function exportPageJSON(markChanged = true) {
+    // Init incomplète : on ne touche plus au champ caché, la sauvegarde garde le JSON d'origine
+    if (builderBroken) return hiddenInput.value;
+
+    if (markChanged) markUnsaved();
+
     const output = pageRoot.children.map(child => serializeBlock(child));
     const json = JSON.stringify(output, null, 2);
     
     hiddenInput.value = json;
     return json;
+}
+
+// Modale de confirmation interne à l'admin (élément <dialog> stylé dans admin.css).
+// Échap, « Annuler » ou un clic à côté = annuler. Le focus part sur « Annuler » pour qu'Entrée ne supprime pas par réflexe.
+// Renvoie une Promise<boolean>.
+function obwpConfirmDialog(title, message, confirmLabel) {
+    return new Promise(resolve => {
+        const dialog = document.createElement('dialog');
+        dialog.className = 'obwp-dialog';
+        dialog.innerHTML = '<div class="obwp-dialog-inner">'
+            + '<h2 class="obwp-dialog-title"></h2>'
+            + '<p class="obwp-dialog-message"></p>'
+            + '<div class="obwp-dialog-actions">'
+            + '<button type="button" class="button obwp-dialog-cancel">Annuler</button>'
+            + '<button type="button" class="button obwp-dialog-confirm"></button>'
+            + '</div></div>';
+        dialog.querySelector('.obwp-dialog-title').textContent = title;
+        dialog.querySelector('.obwp-dialog-message').textContent = message;
+        dialog.querySelector('.obwp-dialog-confirm').textContent = confirmLabel;
+
+        let confirmed = false;
+        dialog.querySelector('.obwp-dialog-cancel').addEventListener('click', () => dialog.close());
+        dialog.querySelector('.obwp-dialog-confirm').addEventListener('click', () => {
+            confirmed = true;
+            dialog.close();
+        });
+        // Clic sur le fond (hors du contenu) = annuler
+        dialog.addEventListener('click', e => {
+            if (e.target === dialog) dialog.close();
+        });
+        // Échap déclenche aussi 'close' (comportement natif de <dialog>)
+        dialog.addEventListener('close', () => {
+            dialog.remove();
+            resolve(confirmed);
+        });
+
+        document.body.appendChild(dialog);
+        dialog.showModal();
+        dialog.querySelector('.obwp-dialog-cancel').focus();
+    });
 }
 
 // Generates UI around blocks (arrows and delete)
@@ -95,7 +146,23 @@ function addUIElements(blockInstance) {
     const deleteBtnContainer = document.createElement('div');
     deleteBtnContainer.classList.add('delete-btn-container');
     deleteBtnContainer.addEventListener('click', () => {
-        blockInstance.delete();
+        const childCount = blockInstance.children.length;
+        let message = 'Le bloc « ' + blockInstance.displayName + ' »';
+        if (childCount) {
+            message += ' et les ' + childCount + ' bloc(s) qu\'il contient seront retirés';
+        } else {
+            message += ' sera retiré';
+        }
+        message += ' de la page. La suppression devient définitive quand vous mettez à jour la page.';
+
+        // Modale interne (pas confirm()) : les popups du navigateur restent réservés aux vraies alertes.
+        // blockInstance.DOM et pas singleBlockContainer, qui est une variable globale (dernier bloc créé)
+        const blockDOM = blockInstance.DOM;
+        blockDOM.classList.add('obwp-pending-delete');
+        obwpConfirmDialog('Supprimer ce bloc ?', message, 'Supprimer').then(confirmed => {
+            blockDOM.classList.remove('obwp-pending-delete');
+            if (confirmed) blockInstance.delete();
+        });
     });
 
     // Créer l'icône avec Iconify
@@ -205,12 +272,24 @@ class Block {
         this.parent = raw.parent ?? null;
         this.children = raw.children ?? [];
 
-        if (!blocksLibrary.hasOwnProperty(this.type) && this.type != 'root') {
-            console.log("Le bloc >", this.type, "< ne fait pas parti de la librairie et n'a pas pu être chargé.");
-            return;
-        }
-        
-        if (this.type !== 'root') {
+        // Bloc absent de la bibliothèque (ex. retiré du thème enfant) : on le garde tel quel
+        // au lieu de planter, pour qu'il soit réenregistré intact (valeurs et enfants)
+        this.unknown = !blocksLibrary.hasOwnProperty(this.type) && this.type != 'root';
+
+        if (this.unknown) {
+            console.warn("Le bloc >", this.type, "< ne fait pas partie de la librairie : il est conservé tel quel.");
+            const safeType = String(this.type).replace(/[<>&"']/g, '');
+            this.html = '<div class="obwp-block-admin obwp-unknown-block"><div class="obwp-block-header">'
+                + '<strong class="obwp-block-title">Bloc introuvable : ' + safeType + '</strong></div>'
+                + '<div class="obwp-block-body"><p>Ce type de bloc n\'existe pas dans le thème actif. '
+                + 'Son contenu est conservé tel quel à l\'enregistrement, mais il ne peut pas être modifié ici.</p></div></div>';
+            this.fields = [];
+            this.option_fields = [];
+            this.options = {};
+            this.displayName = 'Bloc introuvable (' + safeType + ')';
+            this.wys = [];
+            this.addFieldBtns = {};
+        } else if (this.type !== 'root') {
             this.html = blocksLibrary[this.type].html;
             this.fields = blocksLibrary[this.type].fields;
             this.option_fields = blocksLibrary[this.type].option_fields ?? [];
@@ -422,6 +501,29 @@ const blocksInPage = []; // Main Array to store added blocks
 
 let JSONtextEl;
 const hiddenInput = document.getElementById('blocks_data');
+const originalPageJSON = hiddenInput.value; // JSON tel qu'enregistré, rétabli si l'init échoue
+let builderBroken = false;
+const usedBlockIDs = new Set();
+let builderReady = false;       // passe à true une fois les blocs de la page chargés
+let hasUnsavedChanges = false;  // modifications du builder pas encore enregistrées
+
+function markUnsaved() {
+    if (builderReady && !builderBroken) hasUnsavedChanges = true;
+}
+
+// Alerte du navigateur si on quitte la page avec des modifications du builder non enregistrées.
+// WordPress ne surveille que le titre et l'éditeur classique (absent des pages), pas les blocs.
+window.addEventListener('beforeunload', (e) => {
+    if (!hasUnsavedChanges) return;
+    e.preventDefault();
+    e.returnValue = '';
+});
+
+// Publier / Mettre à jour / Enregistrer le brouillon : plus d'alerte.
+// (L'aperçu soumet le formulaire via jQuery, sans événement submit natif : l'alerte reste active, c'est voulu.)
+document.getElementById('post')?.addEventListener('submit', () => {
+    hasUnsavedChanges = false;
+});
 const sideJSON = document.getElementById('page_blocks_json');
 const addBlockBtn = document.getElementById('add_block_btn');
 const rootContainer = document.querySelector('#_page_blocks .inside');
@@ -455,28 +557,55 @@ function initPageBuilder() {
     
     displaySideJSON();
     
-    phpPageBlocks.forEach((block, index) => {
-        initBlocks(block, pageRoot);
-    });
-    
+    try {
+        phpPageBlocks.forEach((block, index) => {
+            initBlocks(block, pageRoot);
+        });
+    } catch (error) {
+        // Une page chargée à moitié serait réenregistrée à moitié : on bloque l'export
+        // et on remet le JSON d'origine dans le champ caché
+        builderBroken = true;
+        hiddenInput.value = originalPageJSON;
+        console.error('OBWP : erreur au chargement des blocs, la sauvegarde gardera le contenu existant.', error);
+
+        const notice = document.createElement('div');
+        notice.className = 'notice notice-error obwp-builder-error';
+        notice.innerHTML = '<p><strong>Erreur au chargement des blocs.</strong> Les modifications faites ici ne seront pas enregistrées : '
+            + 'le contenu existant de la page est conservé. Détails dans la console du navigateur.</p>';
+        rootContainer.prepend(notice);
+    }
+
     const JSON = exportPageJSON();
     refreshSideJSON(JSON);
+    builderReady = true;
 }
 
 function initBlocks(block, parent) {
     const values = block.values;
-    const initBlock = addBlock(parent, block.type);
+
+    // Garder l'ID enregistré (les id HTML du front restent stables), sauf s'il manque ou est déjà pris
+    let savedID = (typeof block.id === 'string' && block.id) ? block.id : null;
+    if (savedID && usedBlockIDs.has(savedID)) {
+        savedID = null;
+    }
+    const initBlock = addBlock(parent, block.type, null, savedID);
+    usedBlockIDs.add(initBlock.id);
 
     initBlock.values = (!values || Array.isArray(values))
         ? {}
         : structuredClone(values);
 
+    // Bloc inconnu : enfants conservés bruts, réexportés tels quels par serializeBlock()
+    if (initBlock.unknown) {
+        initBlock.rawChildren = structuredClone(block.children ?? []);
+        return;
+    }
 
     initBlock.setValues('fields');
     initBlock.setValues('option_fields');
     addFieldBtn(initBlock);
-    
-    for (const children of block.children) {
+
+    for (const children of block.children ?? []) {
         initBlocks(children, initBlock);
     }
 }
@@ -515,19 +644,20 @@ langSelector.addEventListener('change', () => {
 //                                                                        3. ADD BLOCK
 //=============================================================================================================================================================
 
-function createBlockInstance(blockType) {
+function createBlockInstance(blockType, id = null) {
     const base = blocksLibrary[blockType];
 
     return new Block({
         ...base,
         type: blockType,
         values: {},
-        id: uniqueID(blockType)
+        id: id || uniqueID(blockType)
     });
 }
 
-function addBlock(parentBlockArray, blockType, index = null) {
-    const block = createBlockInstance(blockType);
+// id : ID enregistré à réutiliser (chargement de la page), sinon un nouveau est généré
+function addBlock(parentBlockArray, blockType, index = null, id = null) {
+    const block = createBlockInstance(blockType, id);
 
     // 1. structure logique
     parentBlockArray.addChild(block, index);
@@ -617,6 +747,66 @@ function containerBlock(blockInstance) {
 //                                                                        5. TINY MCE WYSIWYG
 //=============================================================================================================================================================
 
+// Collé dans TinyMCE : on garde la structure de base (paragraphes, titres, gras, italique, liens, listes)
+// et on retire styles, classes, polices, images et balises parasites qui cassent le style du site.
+// Ne s'applique qu'au collé : le contenu déjà saisi (couleurs, alignements de la barre d'outils) n'est pas touché.
+const OBWP_PASTE_ALLOWED_TAGS = ['P', 'BR', 'H2', 'H3', 'H4', 'STRONG', 'B', 'EM', 'I', 'U', 'S', 'A', 'UL', 'OL', 'LI', 'BLOCKQUOTE'];
+const OBWP_PASTE_RENAMED_TAGS = { H1: 'H2', H5: 'H4', H6: 'H4' };
+
+function obwpCleanPastedNode(root) {
+    // Supprimés avec leur contenu
+    root.querySelectorAll('style, script, meta, link, title, img, svg, iframe, object').forEach(el => el.remove());
+
+    // Du plus profond au plus haut, pour pouvoir déballer sans casser le parcours
+    Array.from(root.querySelectorAll('*')).reverse().forEach(el => {
+        let tag = el.tagName;
+
+        // Titres hors h2-h4 ramenés au plus proche ; div sans bloc à l'intérieur = paragraphe
+        let newTag = OBWP_PASTE_RENAMED_TAGS[tag] || null;
+        if (tag === 'DIV' && !el.querySelector('p, div, h1, h2, h3, h4, h5, h6, ul, ol, blockquote')) {
+            newTag = 'P';
+        }
+
+        // Google Docs : tout le collé est enveloppé dans un <b> « normal », et le gras/italique est en style sur des span
+        const style = el.getAttribute('style') || '';
+        if (tag === 'B' && (/^docs-internal-guid/.test(el.id) || /font-weight:\s*(normal|400)/i.test(style))) {
+            el.replaceWith(...el.childNodes);
+            return;
+        }
+        if (tag === 'SPAN') {
+            if (/font-weight:\s*(bold|[6-9]00)/i.test(style)) newTag = 'STRONG';
+            else if (/font-style:\s*italic/i.test(style)) newTag = 'EM';
+        }
+        if (newTag) {
+            const replacement = document.createElement(newTag.toLowerCase());
+            while (el.firstChild) replacement.appendChild(el.firstChild);
+            el.replaceWith(replacement);
+            el = replacement;
+            tag = newTag;
+        }
+
+        // Balise non autorisée (span, font, table, div...) : on garde le contenu, pas la balise
+        if (!OBWP_PASTE_ALLOWED_TAGS.includes(tag)) {
+            el.replaceWith(...el.childNodes);
+            return;
+        }
+
+        // Balise autorisée : on retire tous les attributs (style, class, id, face, color...), sauf un href sûr
+        for (const attr of Array.from(el.attributes)) {
+            const keepHref = tag === 'A' && attr.name === 'href'
+                && /^(https?:|mailto:|tel:|\/|#)/i.test(attr.value.trim());
+            if (!keepHref) el.removeAttribute(attr.name);
+        }
+    });
+}
+
+const obwpPasteConfig = {
+    // gardés jusqu'au nettoyage pour convertir le gras/italique de Google Docs, puis retirés
+    paste_webkit_styles: 'font-weight font-style',
+    paste_remove_styles_if_webkit: true,
+    paste_postprocess: (plugin, args) => obwpCleanPastedNode(args.node)
+};
+
 function initTinyFor(container) {
     const editors = container.querySelectorAll('textarea.wysiwyg, textarea.wysiwyg-h2, textarea.wysiwyg-h3');
 
@@ -695,11 +885,21 @@ function initTinyFor(container) {
             };
         }
 
+        // Nettoyage du collé (Word, Google Docs, sites web...) pour tous les éditeurs
+        config.plugins += ' paste';
+        Object.assign(config, obwpPasteConfig);
+        // Titres : on colle en texte brut
+        if (textarea.classList.contains('wysiwyg-h2') || textarea.classList.contains('wysiwyg-h3')) {
+            config.paste_as_text = true;
+        }
+
         tinymce.init(config).then(editors => {
             const editor = editors[0];
             if (editor && !editor._listenersAdded) {
                 editor._listenersAdded = true;
                 editor.on('change NodeChange', () => setupTinyMCE(editor));
+                // Vraies modifications (frappe, mise en forme, collé, annuler/rétablir) : alerte avant de quitter
+                editor.on('input change undo redo', () => markUnsaved());
             }
         });
     });
@@ -727,13 +927,17 @@ function setupTinyMCE(editor) {
         blockInstance.values[fieldName][selectedLang] = content;
     }
 
-    const JSON = exportPageJSON();
+    const JSON = exportPageJSON(false); // NodeChange ≠ modification : l'alerte vient des événements de markUnsaved()
     refreshSideJSON(JSON);
 }
 
 function setTinyContentWhenReady(editor, value) {
     if (editor.initialized) {
         editor.setContent(value);
+        // Le contenu chargé devient l'état de départ : sinon TinyMCE déclenche 'change' au premier blur
+        // (fausse alerte « modifications non enregistrées ») et Ctrl+Z viderait le champ
+        editor.undoManager.clear();
+        editor.undoManager.add();
         return;
     }
 

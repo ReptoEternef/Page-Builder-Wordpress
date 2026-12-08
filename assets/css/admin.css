@@ -446,3 +446,59 @@
         max-height: none;
     }
 }
+/* ========================================
+   MODALE DE CONFIRMATION (suppression de bloc)
+   ======================================== */
+
+.obwp-dialog {
+    padding: 0;
+    border: none;
+    border-radius: 8px;
+    max-width: 440px;
+    width: calc(100% - 2rem);
+    box-shadow: 0 10px 40px rgba(0, 0, 0, 0.25);
+}
+
+.obwp-dialog::backdrop {
+    background: rgba(0, 0, 0, 0.45);
+}
+
+.obwp-dialog-inner {
+    padding: 1.5rem;
+}
+
+.obwp-dialog-title {
+    margin: 0 0 0.75rem;
+    font-size: 1.2rem;
+}
+
+.obwp-dialog-message {
+    margin: 0 0 1.5rem;
+    font-size: 14px;
+    line-height: 1.5;
+}
+
+.obwp-dialog-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.5rem;
+}
+
+.obwp-dialog .button.obwp-dialog-confirm {
+    background: #b32d2e;
+    border-color: #b32d2e;
+    color: #fff;
+}
+
+.obwp-dialog .button.obwp-dialog-confirm:hover,
+.obwp-dialog .button.obwp-dialog-confirm:focus {
+    background: #8a2424;
+    border-color: #8a2424;
+    color: #fff;
+}
+
+/* Bloc concerné, mis en évidence pendant que la modale est ouverte */
+.block-item.obwp-pending-delete {
+    outline: 2px solid #b32d2e;
+    outline-offset: 2px;
+}

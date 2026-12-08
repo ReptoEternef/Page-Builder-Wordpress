@@ -98,7 +98,10 @@ function obwp_dropdown_lang_selector($lang_array) {
 function obwp_get_blocks_in_page(int $post_id): array {
     $json_meta = get_post_meta($post_id, '_page_blocks', true);
 
-    return $json_meta ? json_decode($json_meta, true) : [];
+    $decoded = $json_meta ? json_decode($json_meta, true) : [];
+
+    // JSON corrompu en base : tableau vide plutôt qu'une fatale (type de retour array)
+    return is_array($decoded) ? $decoded : [];
 }
 
 // Displays an error if metabox's callback is missing
@@ -681,7 +684,9 @@ add_action('save_post', function($post_id) {
             // Encode proprement le JSON, en laissant json_encode gérer les guillemets et apostrophes
             $blocks_json = json_encode($decoded, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
         } else {
-            $blocks_json = wp_unslash($blocks_json);
+            // JSON invalide : on garde la version déjà enregistrée plutôt que d'écraser la page
+            error_log('OBWP : _page_blocks invalide pour le post ' . $post_id . ' (' . json_last_error_msg() . '), sauvegarde ignorée.');
+            return;
         }
         
         update_post_meta($post_id, '_page_blocks', wp_slash($blocks_json));

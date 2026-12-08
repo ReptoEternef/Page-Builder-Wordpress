@@ -869,6 +869,9 @@ function obwp_enforce_builder_caps(array $new_blocks, array $old_blocks): array 
             $locked_fields = [];
             if (!$can_advanced) {
                 $locked_fields = $advanced_fields;
+                // Réglages système (disposition, contexte couleur, pleine largeur), sauf ceux du droit « mise en page » (conteneur)
+                $type_layout_fields = $layout_fields[$block['type'] ?? ''] ?? [];
+                $locked_fields = array_merge($locked_fields, array_diff(['layout', 'color_context', 'full-width'], $type_layout_fields));
             }
             if (!$can_layout) {
                 $locked_fields = array_merge($locked_fields, $layout_fields[$block['type'] ?? ''] ?? []);

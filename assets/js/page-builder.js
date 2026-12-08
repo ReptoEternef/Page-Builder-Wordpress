@@ -1864,6 +1864,13 @@ function renderBlock(blockInstance) {
         for (const el of advancedOptions) {
             el.style.display = 'none';
         }
+        // Réglages système (disposition, contexte couleur, pleine largeur) : réservés aux options avancées.
+        // Sauf le conteneur, dont les réglages suivent le droit « Mise en page des conteneurs ».
+        if (blockInstance.type !== 'container') {
+            for (const el of singleBlockContainer.querySelectorAll('.obwp-system-options, .obwp-full-width-option')) {
+                el.style.display = 'none';
+            }
+        }
     }
 
     blockInstance.DOM = singleBlockContainer;

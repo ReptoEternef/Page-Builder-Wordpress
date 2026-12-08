@@ -1,10 +1,14 @@
 {
     "block_type" : "videoPresentation",
     "display_name" : "Présentation vidéo",
+    "category" : "media",
+    "description" : "Suite de vidéos à présenter",
+    "icon" : "playlist-video",
     "fields" : [
         "custom_css",
         "layout",
-        "urls"
+        "urls",
+        { "name": "video_link", "trad": false }
     ],
     "layouts" : [
         "default",

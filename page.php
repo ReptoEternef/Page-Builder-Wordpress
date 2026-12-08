@@ -6,8 +6,7 @@ $context = Timber::context();
 $post_id = get_the_ID();
 
 // Récupération des blocks JSON
-$json_blocks = get_post_meta($post_id, '_page_blocks', true);
-$blocks = $json_blocks ? json_decode($json_blocks, true) : [];
+$blocks = obwp_get_blocks_in_page($post_id); // JSON corrompu : tableau vide ; anciens formats migrés
 
 // Récupère tous les blocs disponibles (Text, Movie, etc.)
 $availableBlocks = obwp_get_library();

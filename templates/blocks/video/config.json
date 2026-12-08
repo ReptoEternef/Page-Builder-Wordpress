@@ -1,14 +1,17 @@
 {
     "block_type": "video",
     "display_name": "Vidéo",
+    "category" : "media",
+    "description" : "Vidéo YouTube ou fichier vidéo",
+    "icon" : "video-alt3",
     "fields": [
-        "custom_css",
+        { "name": "custom_css", "trad": false },
         "layout",
-        "video_link",
-        "video_width",
-        "video_height",
-        "autoplay",
-        "loop"
+        { "name": "video_link", "trad": false },
+        { "name": "video_width", "trad": false },
+        { "name": "video_height", "trad": false },
+        { "name": "autoplay", "trad": false },
+        { "name": "loop", "trad": false }
     ],
     "layouts": [
         "default"

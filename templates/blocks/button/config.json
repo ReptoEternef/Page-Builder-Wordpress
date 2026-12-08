@@ -1,6 +1,9 @@
 {
     "block_type" : "button",
     "display_name" : "Bouton",
+    "category" : "text",
+    "description" : "Bouton qui mène vers un lien",
+    "icon" : "button",
     "fields" : [
         "custom_css",
         "layout",

@@ -23,12 +23,13 @@ function render_admin_UI($post) {
         <!-- dropdown -->
         <?php obwp_dropdown_block_selector($blocks_library); ?>
         <!-- buttons -->
-        <button type="button" id="add_block_btn">Ajouter un bloc</button>
-        <button type="button" id="debug_btn">debug</button>
+        <button type="button" id="add_block_btn"><span class="dashicons dashicons-plus-alt2"></span> Ajouter</button>
         <!-- language selector -->
         <?php obwp_dropdown_lang_selector($available_langs); ?>
         <!-- hidden input -->
         <input type="text" hidden name="_page_blocks" id="blocks_data" value="<?php echo esc_attr(json_encode($page_blocks ?: [])); ?>"></input>
+        <!-- version du format, reprise par l'autosave de WP pour l'aperçu (l'enregistrement utilise la constante) -->
+        <input type="hidden" name="_page_blocks_version" value="<?php echo (int) OBWP_BLOCKS_FORMAT; ?>">
     </div>
     <?php
 
@@ -49,6 +50,10 @@ function render_admin_UI($post) {
         'blocksLibrary' => $blocks_library,
         'obwp_options' => $obwp_options,
         'user_role' => $role,
+        // Droits du builder (Options du thème > Droits). wp_localize_script envoie "1" ou "".
+        'can_manage_blocks' => current_user_can('obwp_manage_blocks'),
+        'can_advanced_options' => current_user_can('obwp_advanced_options'),
+        'can_container_layout' => current_user_can('obwp_container_layout'),
     ]);
 
     // RENDER ADMIN

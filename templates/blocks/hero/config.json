@@ -1,6 +1,9 @@
 {
     "block_type" : "hero",
     "display_name" : "Hero",
+    "category" : "layout",
+    "description" : "Grand en-tête avec image de fond, slogan et boutons",
+    "icon" : "cover-image",
     "fields" : [
         "custom_css",
         "layout",

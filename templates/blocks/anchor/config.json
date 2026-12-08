@@ -1,6 +1,9 @@
 {
     "block_type" : "anchor",
     "display_name" : "Ancre",
+    "category" : "layout",
+    "description" : "Repère pour faire un lien vers cette partie de la page",
+    "icon" : "admin-links",
     "fields" : [
         "no-wrapper",
         "custom_css",

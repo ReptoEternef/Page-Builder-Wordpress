@@ -12,6 +12,13 @@ abstract class OBWP_Block {
     protected string $block_path;
     public array $options;
     public array $option_fields;
+    // Réglages par champ venant de config.json, ex. ['address' => ['trad' => false]] (lus par page-builder.js)
+    public array $field_settings = [];
+    // Sélecteur de blocs (config.json : "category", "description", "icon" = nom de dashicon sans le préfixe).
+    // Remplis par obwp_scan_blocks_directory(), pour ne pas toucher au constructeur de chaque bloc.
+    public string $category = '';
+    public string $description = '';
+    public string $icon = '';
 
     public function __construct(
         $type,
@@ -26,16 +33,39 @@ abstract class OBWP_Block {
         ) {
         $this->type = $type;
         $this->display_name = $display_name;
-        $this->fields = $fields;
+        $this->fields = $this->normalizeFieldList($fields);
         $this->layouts = $layouts;
         $this->values = is_array($values) ? $values : (array) $values;
         $this->display_order = $display_order;
         $this->id = $id;
         $this->options = $options;
-        $this->option_fields = $option_fields;
-        
+        $this->option_fields = $this->normalizeFieldList($option_fields);
+
         // Déterminer le bon chemin (enfant prioritaire)
         $this->block_path = $this->resolveBlockPath();
+    }
+
+    /**
+     * config.json : une entrée de "fields" / "option_fields" est soit un nom ("title"),
+     * soit un objet {"name": "address", "trad": false}.
+     * $this->fields reste une liste de noms (in_array() des admin.php, normalizeData()),
+     * les réglages vont dans $this->field_settings.
+     */
+    protected function normalizeFieldList($list): array {
+        $names = [];
+        foreach ((array) $list as $entry) {
+            if (is_array($entry)) {
+                if (empty($entry['name'])) continue;
+                $name = (string) $entry['name'];
+                $settings = $entry;
+                unset($settings['name']);
+                $this->field_settings[$name] = $settings;
+                $names[] = $name;
+            } else {
+                $names[] = (string) $entry;
+            }
+        }
+        return $names;
     }
 
     // Résout le chemin du bloc (enfant > parent)

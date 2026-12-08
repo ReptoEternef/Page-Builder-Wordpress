@@ -1,13 +1,16 @@
 {
     "block_type" : "container",
     "display_name" : "Conteneur",
+    "category" : "layout",
+    "description" : "Regroupe des blocs, en colonne ou côte à côte",
+    "icon" : "columns",
     "fields" : [
         "custom_css",
-        "css_classes",
+        { "name": "css_classes", "trad": false },
         "layout",
         "children",
         "full-width",
-        "textured"
+        { "name": "textured", "trad": false }
     ],
     "layouts" : [
         "vertical",

@@ -1,6 +1,9 @@
 {
     "block_type" : "gallery",
     "display_name" : "Galerie",
+    "category" : "media",
+    "description" : "Plusieurs images en grille ou en carrousel",
+    "icon" : "format-gallery",
     "layouts" : [
         "default",
         "grid"
@@ -15,6 +18,6 @@
         "gallery",
         "display_overlay",
         "isDownloadable",
-        "see_more"
+        { "name": "see_more", "trad": false }
     ]
 }

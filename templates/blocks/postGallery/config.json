@@ -1,6 +1,9 @@
 {
     "block_type" : "postGallery",
     "display_name" : "Galerie de posts",
+    "category" : "dynamic",
+    "description" : "Liste des derniers articles ou contenus",
+    "icon" : "grid-view",
     "fields" : [
         "custom_css",
         "layout",

@@ -1,14 +1,17 @@
 {
     "block_type" : "socials",
     "display_name" : "Réseaux Sociaux",
+    "category" : "dynamic",
+    "description" : "Liens vers les réseaux sociaux",
+    "icon" : "share",
     "fields" : [
         "custom_css",
         "layout",
         "full-width",
         "color_context",
-        "instagram",
-        "facebook",
-        "youtube"
+        { "name": "instagram", "trad": false },
+        { "name": "facebook", "trad": false },
+        { "name": "youtube", "trad": false }
     ],
     "layouts" : [
         "default",

@@ -1,6 +1,9 @@
 {
     "block_type" : "space",
     "display_name" : "Space",
+    "category" : "layout",
+    "description" : "Espace vide entre deux blocs",
+    "icon" : "image-flip-vertical",
     "fields" : [
         "custom_css",
         "layout",

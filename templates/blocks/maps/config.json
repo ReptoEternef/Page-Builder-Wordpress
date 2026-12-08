@@ -1,6 +1,9 @@
 {
     "block_type" : "maps",
     "display_name" : "Maps",
+    "category" : "dynamic",
+    "description" : "Carte Google Maps d'une adresse",
+    "icon" : "location-alt",
     "fields" : [
         "custom_css",
         "layout",

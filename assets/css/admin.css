@@ -36,6 +36,7 @@
    ======================================== */
 
 .block-item {
+    position: relative; /* repère des zones d'insertion (.obwp-inserter) */
     margin-top: 10px;
     display: flex;
     gap: 8px;
@@ -160,7 +161,8 @@
     user-select: none;
 }
 
-.obwp-collapsed .obwp-accordion-toggle {
+/* « > » : un conteneur replié ne doit pas agir sur les blocs qu'il contient */
+.obwp-collapsed > .obwp-block-header .obwp-accordion-toggle {
     transform: rotate(-90deg);
 }
 
@@ -174,7 +176,11 @@
     transition: max-height 0.3s ease;
 }
 
-.obwp-collapsed .obwp-block-body {
+/* Bloc replié : seul l'en-tête reste visible (pour un conteneur : réglages et blocs enfants masqués) */
+.obwp-block-admin.obwp-collapsed > :not(.obwp-block-header):not(.obwp-block-body) {
+    display: none;
+}
+.obwp-collapsed > .obwp-block-body {
     max-height: 0 !important;
     padding-top: 0;
     padding-bottom: 0;
@@ -501,4 +507,1072 @@
 .block-item.obwp-pending-delete {
     outline: 2px solid #b32d2e;
     outline-offset: 2px;
+}
+
+/* ========================================
+   SÉLECTEUR DE BLOCS (modale « Ajouter un bloc »)
+   ======================================== */
+
+.obwp-dialog.obwp-picker {
+    max-width: 820px;
+    max-height: 85vh;
+}
+
+.obwp-picker .obwp-dialog-inner {
+    display: flex;
+    flex-direction: column;
+    max-height: 85vh;
+    box-sizing: border-box;
+}
+
+.obwp-picker [hidden] {
+    display: none !important;
+}
+
+.obwp-picker-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 1rem;
+}
+
+.obwp-picker-head .obwp-dialog-title {
+    margin: 0;
+}
+
+.obwp-picker-close {
+    background: none;
+    border: none;
+    font-size: 18px;
+    line-height: 1;
+    cursor: pointer;
+    color: #646970;
+    padding: 4px 8px;
+}
+
+.obwp-picker-close:hover {
+    color: #1d2327;
+}
+
+.obwp-picker-search {
+    width: 100%;
+    margin: 1rem 0 0.5rem;
+    padding: 6px 10px;
+    font-size: 14px;
+}
+
+.obwp-picker-list {
+    overflow-y: auto;
+    padding-right: 4px;
+}
+
+.obwp-picker-group h3 {
+    margin: 1rem 0 0.5rem;
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: #646970;
+}
+
+.obwp-picker-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 0.5rem;
+}
+
+.obwp-picker-card {
+    display: grid;
+    grid-template-columns: 32px 1fr;
+    grid-template-rows: auto auto;
+    column-gap: 0.6rem;
+    align-items: center;
+    text-align: left;
+    padding: 0.7rem 0.8rem;
+    background: #fff;
+    border: 1px solid #dcdcde;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+.obwp-picker-card:hover,
+.obwp-picker-card:focus {
+    border-color: #2271b1;
+    box-shadow: 0 0 0 1px #2271b1;
+    outline: none;
+}
+
+.obwp-picker-card .dashicons {
+    grid-row: 1 / span 2;
+    width: 32px;
+    height: 32px;
+    font-size: 28px;
+    color: #2271b1;
+}
+
+.obwp-picker-card strong {
+    font-size: 14px;
+    color: #1d2327;
+}
+
+.obwp-picker-desc {
+    font-size: 12px;
+    line-height: 1.35;
+    color: #646970;
+}
+
+.obwp-picker-empty {
+    color: #646970;
+    font-style: italic;
+}
+
+/* Bloc qui vient d'être ajouté */
+.block-item.obwp-just-added {
+    outline: 2px solid #2271b1;
+    outline-offset: 2px;
+    transition: outline-color 0.3s;
+}
+
+/* ========================================
+   INSERTION ENTRE DEUX BLOCS (ligne + bouton « + » au survol)
+   ======================================== */
+
+.obwp-inserter {
+    position: absolute;
+    left: 0;
+    right: 0;
+    height: 18px;
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+.obwp-inserter-before { top: -15px; }
+.obwp-inserter-after  { bottom: -15px; }
+
+/* Sous le bloc : seulement après le dernier de la liste (ailleurs, la zone du bloc suivant suffit) */
+.block-item:not(:last-child) > .obwp-inserter-after { display: none; }
+
+.obwp-inserter::before {
+    content: '';
+    position: absolute;
+    left: 6px;
+    right: 6px;
+    top: 50%;
+    height: 2px;
+    margin-top: -1px;
+    background: #2271b1;
+    border-radius: 2px;
+    opacity: 0;
+    transition: opacity 0.15s ease;
+}
+
+.obwp-inserter-btn {
+    position: relative;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: #2271b1;
+    color: #fff;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    opacity: 0;
+    transform: scale(0.8);
+    transition: opacity 0.15s ease, transform 0.15s ease;
+}
+.obwp-inserter-btn .dashicons {
+    font-size: 16px;
+    width: 16px;
+    height: 16px;
+}
+
+.obwp-inserter:hover::before,
+.obwp-inserter:focus-within::before,
+.obwp-inserter:hover .obwp-inserter-btn,
+.obwp-inserter-btn:focus-visible {
+    opacity: 1;
+    transform: none;
+}
+.obwp-inserter-btn:hover { background: #135e96; }
+
+/* ========================================
+   ACTIONS DU BLOC (dupliquer, supprimer)
+   ======================================== */
+
+.obwp-block-actions {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    height: fit-content;
+}
+
+.obwp-duplicate-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0.25rem;
+    border: 0;
+    background: none;
+    color: #50575e;
+    cursor: pointer;
+    transition: transform 0.2s ease, color 0.2s ease;
+}
+.obwp-duplicate-btn:hover {
+    color: #2271b1;
+    transform: scale(1.15);
+}
+
+/* ========================================
+   MODE SOMBRE DU PAGE BUILDER
+   Classe html.obwp-dark (bouton « Mode sombre » de la barre d'outils, choix mémorisé dans le navigateur).
+   Ne concerne que la metabox du builder et ses modales. La zone d'écriture des éditeurs de texte
+   (iframe TinyMCE) est gérée dans page-builder.js (OBWP_TINY_DARK_STYLE).
+   ======================================== */
+
+.obwp-theme-toggle {
+    margin-left: 8px;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    cursor: pointer;
+}
+.obwp-theme-toggle .dashicons {
+    font-size: 16px;
+    width: 16px;
+    height: 16px;
+}
+
+html.obwp-dark #_page_blocks,
+html.obwp-dark .obwp-dialog {
+    color-scheme: dark; /* contrôles natifs (listes, cases, barres de défilement) en sombre */
+    --obwp-bg: #1d2327;
+    --obwp-surface: #2c3338;
+    --obwp-surface-2: #3c434a;
+    --obwp-border: #50575e;
+    --obwp-text: #f0f0f1;
+    --obwp-muted: #a7aaad;
+    --obwp-accent: #72aee6;
+}
+
+/* Metabox et barre d'outils */
+html.obwp-dark #_page_blocks.postbox,
+html.obwp-dark #_page_blocks .inside,
+html.obwp-dark #_page_blocks .obwp-toolbar {
+    background: var(--obwp-bg);
+    color: var(--obwp-text);
+}
+html.obwp-dark #_page_blocks.postbox {
+    border-color: var(--obwp-surface-2);
+}
+html.obwp-dark #_page_blocks .postbox-header {
+    border-bottom-color: var(--obwp-surface-2);
+}
+html.obwp-dark #_page_blocks .postbox-header h2,
+html.obwp-dark #_page_blocks .handle-actions button,
+html.obwp-dark #_page_blocks .handle-actions .toggle-indicator::before {
+    color: var(--obwp-text);
+}
+html.obwp-dark #_page_blocks .obwp-toolbar {
+    box-shadow: 0 6px 22px -7px rgba(0, 0, 0, 0.6);
+}
+
+/* Blocs */
+html.obwp-dark #_page_blocks .block-item {
+    background: var(--obwp-surface);
+    border-color: var(--obwp-border);
+}
+html.obwp-dark #_page_blocks .block-item:hover {
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.4);
+}
+html.obwp-dark #_page_blocks .obwp-block-header {
+    background: var(--obwp-surface-2);
+    border-color: var(--obwp-border);
+}
+html.obwp-dark #_page_blocks .obwp-block-header:hover {
+    background: #464e56;
+}
+html.obwp-dark #_page_blocks .obwp-block-title,
+html.obwp-dark #_page_blocks h2,
+html.obwp-dark #_page_blocks h3,
+html.obwp-dark #_page_blocks h4,
+html.obwp-dark #_page_blocks p,
+html.obwp-dark #_page_blocks label,
+html.obwp-dark #_page_blocks .obwp-label,
+html.obwp-dark #_page_blocks .obwp-system-options label {
+    color: var(--obwp-text);
+}
+html.obwp-dark #_page_blocks .obwp-accordion-toggle {
+    color: var(--obwp-muted);
+}
+html.obwp-dark #_page_blocks .obwp-system-options,
+html.obwp-dark #_page_blocks .obwp-advanced-options {
+    border-color: var(--obwp-surface-2);
+}
+html.obwp-dark #_page_blocks .obwp-media-fields .preview-container img {
+    border-color: var(--obwp-border);
+}
+
+/* Flèches et actions */
+html.obwp-dark #_page_blocks .upArrow,
+html.obwp-dark #_page_blocks .downArrow {
+    background: var(--obwp-surface-2);
+    border-color: var(--obwp-border);
+    color: var(--obwp-text);
+}
+html.obwp-dark #_page_blocks .upArrow:hover,
+html.obwp-dark #_page_blocks .downArrow:hover {
+    background-color: #464e56;
+}
+html.obwp-dark #_page_blocks .obwp-duplicate-btn {
+    color: var(--obwp-muted);
+}
+html.obwp-dark #_page_blocks .obwp-duplicate-btn:hover {
+    color: var(--obwp-accent);
+}
+html.obwp-dark #_page_blocks .delete-btn-container .iconify {
+    color: #f86368;
+}
+
+/* Champs */
+html.obwp-dark #_page_blocks input:not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"]),
+html.obwp-dark #_page_blocks select,
+html.obwp-dark #_page_blocks textarea,
+html.obwp-dark .obwp-dialog input,
+html.obwp-dark .obwp-dialog select {
+    background-color: var(--obwp-bg);
+    color: var(--obwp-text);
+    border-color: var(--obwp-border);
+}
+html.obwp-dark #_page_blocks input[type="checkbox"],
+html.obwp-dark #_page_blocks input[type="radio"] {
+    background-color: var(--obwp-bg);
+    border-color: #8c8f94;
+}
+html.obwp-dark #_page_blocks input::placeholder,
+html.obwp-dark #_page_blocks textarea::placeholder,
+html.obwp-dark .obwp-dialog input::placeholder {
+    color: #8c8f94;
+}
+html.obwp-dark #_page_blocks input:focus,
+html.obwp-dark #_page_blocks select:focus,
+html.obwp-dark #_page_blocks textarea:focus {
+    border-color: var(--obwp-accent);
+    box-shadow: 0 0 0 1px var(--obwp-accent);
+}
+html.obwp-dark #_page_blocks .obwp-input-with-unit select {
+    background-color: var(--obwp-surface-2);
+}
+
+/* Boutons (Ajouter un bloc, boutons des conteneurs et des champs ajoutés, boutons WordPress) */
+html.obwp-dark #_page_blocks button:not(.obwp-inserter-btn, .obwp-duplicate-btn, .obwp-rename-btn, .handle-order-higher, .handle-order-lower, .handlediv, .mce-container button),
+html.obwp-dark #_page_blocks .button,
+html.obwp-dark .obwp-dialog .button:not(.obwp-dialog-confirm) {
+    background: var(--obwp-surface-2);
+    color: var(--obwp-text);
+    border: 1px solid var(--obwp-border);
+    border-radius: 3px;
+}
+html.obwp-dark #_page_blocks button:not(.obwp-inserter-btn, .obwp-duplicate-btn, .obwp-rename-btn, .handle-order-higher, .handle-order-lower, .handlediv, .mce-container button):hover,
+html.obwp-dark #_page_blocks .button:hover,
+html.obwp-dark .obwp-dialog .button:not(.obwp-dialog-confirm):hover {
+    background: #464e56;
+    border-color: #8c8f94;
+}
+
+/* TinyMCE : barre d'outils (la zone d'écriture est dans l'iframe, voir page-builder.js) */
+html.obwp-dark #_page_blocks .mce-panel,
+html.obwp-dark #_page_blocks .mce-container.mce-panel,
+html.obwp-dark #_page_blocks div.mce-toolbar-grp,
+html.obwp-dark #_page_blocks .mce-menubar,
+html.obwp-dark #_page_blocks .mce-statusbar,
+html.obwp-dark #_page_blocks .mce-statusbar .mce-container-body {
+    background: var(--obwp-surface-2);
+    border-color: var(--obwp-border);
+}
+html.obwp-dark #_page_blocks .mce-btn,
+html.obwp-dark #_page_blocks .mce-btn button {
+    background: transparent;
+    border-color: transparent;
+    box-shadow: none;
+}
+html.obwp-dark #_page_blocks .mce-ico,
+html.obwp-dark #_page_blocks .mce-btn button,
+html.obwp-dark #_page_blocks .mce-menubtn .mce-txt,
+html.obwp-dark #_page_blocks .mce-path-item,
+html.obwp-dark #_page_blocks .mce-path-item + .mce-divider,
+html.obwp-dark #_page_blocks .mce-wordcount,
+html.obwp-dark #_page_blocks .mce-label {
+    color: #dcdcde;
+    text-shadow: none;
+}
+html.obwp-dark #_page_blocks .mce-caret {
+    border-top-color: #dcdcde;
+}
+html.obwp-dark #_page_blocks .mce-btn:hover,
+html.obwp-dark #_page_blocks .mce-btn:focus {
+    background: #464e56;
+    border-color: #8c8f94;
+}
+html.obwp-dark #_page_blocks .mce-btn.mce-active,
+html.obwp-dark #_page_blocks .mce-btn.mce-active:hover {
+    background: #646970;
+    border-color: #8c8f94;
+}
+html.obwp-dark #_page_blocks .mce-btn.mce-disabled .mce-ico {
+    color: #787c82;
+}
+html.obwp-dark #_page_blocks .mce-edit-area {
+    border-color: var(--obwp-border);
+}
+
+/* Insertion entre deux blocs */
+html.obwp-dark #_page_blocks .obwp-inserter::before,
+html.obwp-dark #_page_blocks .obwp-inserter-btn {
+    background: #3582c4;
+}
+html.obwp-dark #_page_blocks .obwp-inserter-btn:hover {
+    background: var(--obwp-accent);
+}
+html.obwp-dark #_page_blocks .block-item.obwp-just-added {
+    outline-color: var(--obwp-accent);
+}
+
+/* Modales (suppression, sélecteur de blocs) */
+html.obwp-dark .obwp-dialog {
+    background: var(--obwp-surface);
+    color: var(--obwp-text);
+}
+html.obwp-dark .obwp-dialog::backdrop {
+    background: rgba(0, 0, 0, 0.65);
+}
+html.obwp-dark .obwp-dialog-title {
+    color: var(--obwp-text);
+}
+html.obwp-dark .obwp-picker-close,
+html.obwp-dark .obwp-picker-group h3,
+html.obwp-dark .obwp-picker-desc,
+html.obwp-dark .obwp-picker-empty {
+    color: var(--obwp-muted);
+}
+html.obwp-dark .obwp-picker-close:hover {
+    color: var(--obwp-text);
+}
+html.obwp-dark .obwp-picker-card {
+    background: var(--obwp-bg);
+    border-color: var(--obwp-border);
+}
+html.obwp-dark .obwp-picker-card:hover,
+html.obwp-dark .obwp-picker-card:focus {
+    border-color: var(--obwp-accent);
+    box-shadow: 0 0 0 1px var(--obwp-accent);
+}
+html.obwp-dark .obwp-picker-card strong {
+    color: var(--obwp-text);
+}
+html.obwp-dark .obwp-picker-card .dashicons {
+    color: var(--obwp-accent);
+}
+
+/* ========================================
+   SOMMAIRE DES BLOCS (metabox de la colonne de droite) + aperçu dans l'en-tête des blocs
+   ======================================== */
+
+.obwp-block-summary {
+    flex: 1;
+    min-width: 0;
+    margin: 0 0.75rem;
+    font-size: 0.8125rem;
+    color: #6b7280;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+html.obwp-dark #_page_blocks .obwp-block-summary {
+    color: var(--obwp-muted);
+}
+
+#obwp-outline {
+    max-height: 50vh; /* « Publier » reste accessible dans la colonne */
+    overflow-y: auto;
+    margin: 0 -6px;
+}
+
+.obwp-outline-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+.obwp-outline-list .obwp-outline-list {
+    margin-left: 14px;
+    padding-left: 6px;
+    border-left: 1px solid #dcdcde;
+}
+.obwp-outline-list li {
+    margin: 0;
+}
+
+.obwp-outline-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    width: 100%;
+    padding: 5px 6px;
+    border: 0;
+    border-radius: 4px;
+    background: none;
+    text-align: left;
+    cursor: pointer;
+    color: #1d2327;
+}
+.obwp-outline-item:hover,
+.obwp-outline-item:focus-visible {
+    background: #f0f6fc;
+    color: #2271b1;
+}
+.obwp-outline-item .dashicons {
+    flex: none;
+    width: 18px;
+    height: 18px;
+    font-size: 18px;
+    color: #2271b1;
+}
+.obwp-outline-label {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+.obwp-outline-label strong {
+    font-size: 13px;
+    font-weight: 600;
+}
+.obwp-outline-summary {
+    font-size: 12px;
+    color: #646970;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.obwp-outline-summary:empty {
+    display: none;
+}
+.obwp-outline-empty {
+    margin: 0 6px;
+    color: #646970;
+    font-style: italic;
+}
+
+/* ========================================
+   GLISSER-DÉPOSER (poignée, bloc déplacé, ligne de dépôt)
+   ======================================== */
+
+.obwp-drag-handle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 2px 4px;
+    border: 1px solid #dcddde;
+    border-radius: 4px;
+    background: #fff;
+    color: #50575e;
+    cursor: grab;
+    touch-action: none; /* tactile : pas de défilement pendant le glisser */
+}
+.obwp-drag-handle:hover {
+    color: #2271b1;
+    border-color: #2271b1;
+}
+.obwp-drag-handle .dashicons {
+    font-size: 18px;
+    width: 18px;
+    height: 18px;
+}
+
+html.obwp-is-dragging,
+html.obwp-is-dragging * {
+    cursor: grabbing !important;
+    user-select: none !important;
+}
+html.obwp-is-dragging iframe {
+    pointer-events: none;
+}
+html.obwp-is-dragging .obwp-inserter {
+    display: none;
+}
+
+.block-item.obwp-dragging {
+    opacity: 0.4;
+}
+.block-item.obwp-drop-into {
+    outline: 2px dashed #2271b1;
+    outline-offset: 2px;
+}
+
+.obwp-drop-indicator {
+    position: fixed;
+    height: 3px;
+    margin-top: -1px;
+    background: #2271b1;
+    border-radius: 3px;
+    pointer-events: none;
+    z-index: 100000;
+    box-shadow: 0 0 0 2px rgba(34, 113, 177, 0.2);
+}
+.obwp-drop-indicator[hidden] {
+    display: none;
+}
+
+.obwp-drag-chip {
+    position: fixed;
+    z-index: 100001;
+    max-width: 320px;
+    padding: 6px 10px;
+    border-radius: 4px;
+    background: #1d2327;
+    color: #fff;
+    font-size: 13px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    pointer-events: none;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+}
+
+html.obwp-dark .obwp-drop-indicator {
+    background: #72aee6;
+}
+html.obwp-dark #_page_blocks .block-item.obwp-drop-into {
+    outline-color: #72aee6;
+}
+html.obwp-dark .obwp-drag-chip {
+    background: #f0f0f1;
+    color: #1d2327;
+}
+
+/* ========================================
+   RAPPEL DU RACCOURCI D'ENREGISTREMENT (barre d'outils)
+   ======================================== */
+
+.obwp-save-hint {
+    margin-left: auto;
+    align-self: center;
+    font-size: 12px;
+    color: #646970;
+    white-space: nowrap;
+}
+.obwp-save-hint kbd {
+    padding: 1px 5px;
+    font-size: 11px;
+    border-radius: 3px;
+    background: #f0f0f1;
+    border: 1px solid #dcdcde;
+}
+html.obwp-dark #_page_blocks .obwp-save-hint {
+    color: var(--obwp-muted);
+}
+html.obwp-dark #_page_blocks .obwp-save-hint kbd {
+    background: var(--obwp-surface-2);
+    border-color: var(--obwp-border);
+    color: var(--obwp-text);
+}
+@media (max-width: 1100px) {
+    .obwp-save-hint { display: none; }
+}
+
+/* Glisser-déposer dans le sommaire */
+.obwp-outline-item.obwp-outline-draggable {
+    user-select: none;
+    touch-action: none;
+}
+.obwp-outline-item.obwp-dragging {
+    opacity: 0.4;
+}
+.obwp-outline-item.obwp-drop-into {
+    outline: 2px dashed #2271b1;
+    outline-offset: -2px;
+}
+/* Zone de dépôt « à la fin de la page » sous le dernier bloc, pendant un glisser */
+html.obwp-is-dragging #obwp-outline > .obwp-outline-list {
+    padding-bottom: 28px;
+}
+
+/* Icône du bloc dans son en-tête */
+.obwp-block-icon {
+    flex: none;
+    margin-right: 8px;
+    width: 18px;
+    height: 18px;
+    font-size: 18px;
+    color: #2271b1;
+}
+html.obwp-dark #_page_blocks .obwp-block-icon {
+    color: var(--obwp-accent);
+}
+
+/* ========================================
+   BARRE D'OUTILS DU BUILDER (ajouter, tout replier, langues, non enregistré, raccourci, mode sombre)
+   ======================================== */
+
+.obwp-toolbar {
+    align-items: center;
+    gap: 8px;
+}
+.obwp-toolbar button {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 30px;
+    padding: 0 10px;
+    font-size: 13px;
+    color: #2c3338;
+    background: #fff;
+    border: 1px solid #c3c4c7;
+    border-radius: 4px;
+    cursor: pointer;
+}
+.obwp-toolbar button:hover {
+    background: #f6f7f7;
+    border-color: #8c8f94;
+}
+.obwp-toolbar button[hidden] {
+    display: none;
+}
+.obwp-toolbar button .dashicons {
+    width: 18px;
+    height: 18px;
+    font-size: 18px;
+}
+
+/* Ajouter : bouton principal */
+#add_block_btn {
+    background: #2271b1;
+    border-color: #2271b1;
+    color: #fff;
+    font-weight: 600;
+}
+#add_block_btn:hover {
+    background: #135e96;
+    border-color: #135e96;
+}
+
+/* Langues */
+.obwp-lang-pills {
+    display: inline-flex;
+    height: 30px;
+    box-sizing: border-box;
+    border: 1px solid #c3c4c7;
+    border-radius: 999px;
+    overflow: hidden;
+}
+.obwp-toolbar .obwp-lang-pills .obwp-lang-pill {
+    height: 100%;
+    padding: 0 12px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+    color: #50575e;
+}
+.obwp-toolbar .obwp-lang-pills .obwp-lang-pill:hover {
+    background: #f0f6fc;
+    color: #2271b1;
+}
+.obwp-toolbar .obwp-lang-pills .obwp-lang-pill.is-active {
+    background: #2271b1;
+    color: #fff;
+}
+
+/* Non enregistré */
+.obwp-unsaved-badge {
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    font-weight: 600;
+    color: #996800;
+    white-space: nowrap;
+}
+.obwp-unsaved-badge::before {
+    content: '';
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #dba617;
+}
+.obwp-unsaved-badge[hidden] {
+    display: none;
+}
+.obwp-unsaved-badge:not([hidden]) + .obwp-save-hint {
+    margin-left: 12px;
+}
+
+/* Mode sombre : icône seule */
+.obwp-toolbar .obwp-theme-toggle {
+    padding: 0 7px;
+}
+.obwp-theme-toggle svg {
+    display: block;
+}
+
+/* Barre en mode sombre */
+html.obwp-dark #_page_blocks #add_block_btn {
+    background: #3582c4;
+    border-color: #3582c4;
+    color: #fff;
+}
+html.obwp-dark #_page_blocks #add_block_btn:hover {
+    background: #72aee6;
+    border-color: #72aee6;
+    color: #1d2327;
+}
+html.obwp-dark #_page_blocks .obwp-lang-pills {
+    border-color: var(--obwp-border);
+}
+html.obwp-dark #_page_blocks .obwp-lang-pills .obwp-lang-pill {
+    background: transparent;
+    border: 0;
+    color: var(--obwp-muted);
+}
+html.obwp-dark #_page_blocks .obwp-lang-pills .obwp-lang-pill:hover {
+    background: var(--obwp-surface-2);
+    color: var(--obwp-text);
+}
+html.obwp-dark #_page_blocks .obwp-lang-pills .obwp-lang-pill.is-active {
+    background: #3582c4;
+    color: #fff;
+}
+html.obwp-dark #_page_blocks .obwp-unsaved-badge {
+    color: #f0c33c;
+}
+
+/* ========================================
+   CONTENEUR ALLÉGÉ (sans le droit « Structure des blocs ») : un cadre avec ses blocs
+   ======================================== */
+
+.block-item.obwp-container-simple {
+    background: transparent;
+    border-style: dashed;
+    padding: 0.4rem 0.6rem 0.6rem;
+}
+/* Réglages masqués en JS (containerBlock) : le bouton d'ajout reste pour qui a le droit de structure */
+.block-item.obwp-container-simple .obwp-system-options {
+    border-bottom: 0;
+    padding-bottom: 0;
+}
+.block-item.obwp-container-simple > .obwp-block-admin > .obwp-block-header {
+    background: transparent;
+    border: 0;
+    padding: 0.2rem 0.25rem;
+}
+html.obwp-dark #_page_blocks .block-item.obwp-container-simple {
+    background: transparent;
+}
+html.obwp-dark #_page_blocks .block-item.obwp-container-simple > .obwp-block-admin > .obwp-block-header {
+    background: transparent;
+}
+
+/* ========================================
+   ÉCRAN « OPTIONS DU THÈME » : bouton et mode sombre (même choix que le builder)
+   ======================================== */
+
+.obwp-screen-title {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+}
+.obwp-screen-dark-toggle {
+    margin-left: auto;
+    padding: 4px 12px;
+    font-size: 13px;
+    font-weight: normal;
+    line-height: 1.6;
+    border: 1px solid #c3c4c7;
+    border-radius: 4px;
+    background: #fff;
+    color: #2c3338;
+    cursor: pointer;
+}
+.obwp-screen-dark-toggle:hover {
+    border-color: #8c8f94;
+}
+
+html.obwp-dark body.toplevel_page_obwp-theme-options {
+    color-scheme: dark;
+    --obwp-bg: #1d2327;
+    --obwp-surface: #2c3338;
+    --obwp-surface-2: #3c434a;
+    --obwp-border: #50575e;
+    --obwp-text: #f0f0f1;
+    --obwp-muted: #a7aaad;
+    --obwp-accent: #72aee6;
+    background: var(--obwp-bg);
+}
+html.obwp-dark body.toplevel_page_obwp-theme-options #wpwrap,
+html.obwp-dark body.toplevel_page_obwp-theme-options #wpcontent,
+html.obwp-dark body.toplevel_page_obwp-theme-options #wpbody-content {
+    background: var(--obwp-bg);
+}
+html.obwp-dark body.toplevel_page_obwp-theme-options .wrap,
+html.obwp-dark body.toplevel_page_obwp-theme-options .wrap h1,
+html.obwp-dark body.toplevel_page_obwp-theme-options .wrap h2,
+html.obwp-dark body.toplevel_page_obwp-theme-options .wrap h3,
+html.obwp-dark body.toplevel_page_obwp-theme-options .wrap label,
+html.obwp-dark body.toplevel_page_obwp-theme-options .wrap th,
+html.obwp-dark body.toplevel_page_obwp-theme-options .wrap td,
+html.obwp-dark body.toplevel_page_obwp-theme-options .wrap p,
+html.obwp-dark body.toplevel_page_obwp-theme-options .wrap strong {
+    color: var(--obwp-text);
+}
+html.obwp-dark body.toplevel_page_obwp-theme-options .wrap .description,
+html.obwp-dark body.toplevel_page_obwp-theme-options .wrap .obwp-roles-desc,
+html.obwp-dark body.toplevel_page_obwp-theme-options #wpfooter,
+html.obwp-dark body.toplevel_page_obwp-theme-options #wpfooter a {
+    color: var(--obwp-muted);
+}
+html.obwp-dark body.toplevel_page_obwp-theme-options .wrap a:not(.nav-tab):not(.button) {
+    color: var(--obwp-accent);
+}
+
+/* Onglets */
+html.obwp-dark body.toplevel_page_obwp-theme-options .nav-tab-wrapper {
+    border-bottom-color: var(--obwp-border);
+}
+html.obwp-dark body.toplevel_page_obwp-theme-options .nav-tab {
+    background: var(--obwp-surface);
+    border-color: var(--obwp-border);
+    color: var(--obwp-muted);
+}
+html.obwp-dark body.toplevel_page_obwp-theme-options .nav-tab:hover {
+    background: var(--obwp-surface-2);
+    color: var(--obwp-text);
+}
+html.obwp-dark body.toplevel_page_obwp-theme-options .nav-tab-active,
+html.obwp-dark body.toplevel_page_obwp-theme-options .nav-tab-active:hover {
+    background: var(--obwp-bg);
+    border-bottom-color: var(--obwp-bg);
+    color: var(--obwp-text);
+}
+
+/* Cartes des réglages (!important : certaines ont un style en ligne) */
+html.obwp-dark body.toplevel_page_obwp-theme-options .obwp-option-section {
+    background: var(--obwp-surface) !important;
+    border-color: var(--obwp-border) !important;
+}
+html.obwp-dark body.toplevel_page_obwp-theme-options .obwp-option-section-title {
+    border-bottom-color: var(--obwp-border);
+}
+
+/* Tableaux (onglet Droits, Mises à jour) */
+html.obwp-dark body.toplevel_page_obwp-theme-options .widefat {
+    background: var(--obwp-surface);
+    border-color: var(--obwp-border);
+}
+html.obwp-dark body.toplevel_page_obwp-theme-options .widefat thead th,
+html.obwp-dark body.toplevel_page_obwp-theme-options .widefat td {
+    border-color: var(--obwp-border);
+}
+html.obwp-dark body.toplevel_page_obwp-theme-options .widefat thead th {
+    border-bottom: 1px solid var(--obwp-border);
+}
+html.obwp-dark body.toplevel_page_obwp-theme-options .obwp-roles-admin td {
+    background: var(--obwp-surface-2);
+}
+
+/* Champs et boutons */
+html.obwp-dark body.toplevel_page_obwp-theme-options .wrap input:not([type="checkbox"]):not([type="radio"]):not([type="submit"]):not([type="button"]),
+html.obwp-dark body.toplevel_page_obwp-theme-options .wrap select,
+html.obwp-dark body.toplevel_page_obwp-theme-options .wrap textarea {
+    background-color: var(--obwp-bg);
+    color: var(--obwp-text);
+    border-color: var(--obwp-border);
+}
+html.obwp-dark body.toplevel_page_obwp-theme-options .wrap input[type="checkbox"],
+html.obwp-dark body.toplevel_page_obwp-theme-options .wrap input[type="radio"] {
+    background-color: var(--obwp-bg);
+    border-color: #8c8f94;
+}
+html.obwp-dark body.toplevel_page_obwp-theme-options .wrap input::placeholder {
+    color: #8c8f94;
+}
+html.obwp-dark body.toplevel_page_obwp-theme-options .wrap .button:not(.button-primary),
+html.obwp-dark body.toplevel_page_obwp-theme-options .obwp-screen-dark-toggle {
+    background: var(--obwp-surface-2);
+    border-color: var(--obwp-border);
+    color: var(--obwp-text);
+}
+html.obwp-dark body.toplevel_page_obwp-theme-options .wrap .button:not(.button-primary):hover,
+html.obwp-dark body.toplevel_page_obwp-theme-options .obwp-screen-dark-toggle:hover {
+    background: #464e56;
+    border-color: #8c8f94;
+}
+
+/* Notices */
+html.obwp-dark body.toplevel_page_obwp-theme-options .notice {
+    background: var(--obwp-surface);
+    color: var(--obwp-text);
+}
+
+/* ========================================
+   RENOMMER UN BLOC (crayon dans l'en-tête, nom personnalisé + type)
+   ======================================== */
+
+.obwp-block-type {
+    flex: none;
+    margin-left: 8px;
+    padding: 1px 6px;
+    font-size: 11px;
+    color: #50575e;
+    background: #f0f0f1;
+    border-radius: 3px;
+}
+.obwp-rename-btn {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    margin-left: 4px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: #8c8f94;
+    cursor: pointer;
+    opacity: 0;
+    transition: opacity 0.15s ease;
+}
+.obwp-block-header:hover > .obwp-rename-btn,
+.obwp-rename-btn:focus-visible {
+    opacity: 1;
+}
+.obwp-rename-btn:hover {
+    color: #2271b1;
+}
+.obwp-rename-btn .dashicons {
+    width: 16px;
+    height: 16px;
+    font-size: 16px;
+}
+.obwp-rename-input {
+    width: 260px;
+    max-width: 100%;
+    padding: 2px 6px;
+    font-size: 0.875rem;
+    font-weight: 600;
+}
+html.obwp-dark #_page_blocks .obwp-block-type {
+    background: var(--obwp-bg);
+    color: var(--obwp-muted);
+}
+html.obwp-dark #_page_blocks .obwp-rename-btn {
+    background: none;
+    border: 0;
+    color: var(--obwp-muted);
+}
+html.obwp-dark #_page_blocks .obwp-rename-btn:hover {
+    color: var(--obwp-accent);
 }

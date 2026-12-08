@@ -1,6 +1,9 @@
 {
     "block_type" : "text",
     "display_name" : "Text",
+    "category" : "text",
+    "description" : "Paragraphes de texte mis en forme",
+    "icon" : "editor-paragraph",
     "fields" : [
         "custom_css",
         "color_context",

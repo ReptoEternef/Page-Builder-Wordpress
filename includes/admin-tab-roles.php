@@ -6,6 +6,7 @@ $roles_caps = obwp_get_roles_caps();
 // Colonnes : titre court + ce que le droit permet
 $columns = [
     'obwp_manage_blocks'    => ['title' => 'Structure des blocs', 'desc' => 'Ajouter, insérer, dupliquer, déplacer et supprimer des blocs'],
+    'obwp_container_layout' => ['title' => 'Mise en page des conteneurs', 'desc' => 'Disposition, pleine largeur et texture des conteneurs'],
     'obwp_advanced_options' => ['title' => 'Options avancées',    'desc' => 'CSS personnalisé et classes CSS des blocs'],
 ];
 
@@ -95,11 +96,11 @@ foreach (wp_roles()->role_objects as $slug => $role_object) {
 </form>
 
 <style>
-.obwp-roles { background:#fff; border:1px solid #e5e7eb; border-radius:6px; padding:1.25rem 1.5rem; max-width:760px; }
+.obwp-roles { background:#fff; border:1px solid #e5e7eb; border-radius:6px; padding:1.25rem 1.5rem; max-width:900px; }
 .obwp-roles h2 { margin-top:0; font-size:1rem; }
 .obwp-roles-table { margin-top:1rem; }
 .obwp-roles-table th, .obwp-roles-table td { vertical-align: middle; }
-.obwp-roles-table th:not(:first-child), .obwp-roles-table td:not(:first-child) { width: 35%; }
+.obwp-roles-table th:not(:first-child), .obwp-roles-table td:not(:first-child) { width: 26%; }
 .obwp-roles-desc { display:block; font-weight:normal; color:#646970; font-size:12px; margin-top:2px; }
 .obwp-roles-table td .obwp-roles-desc { display:inline; margin-left:4px; }
 .obwp-roles-admin td { background:#f6f7f7; }

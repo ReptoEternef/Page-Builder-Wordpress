@@ -1,6 +1,9 @@
 {
     "block_type" : "socials",
     "display_name" : "Réseaux Sociaux",
+    "category" : "dynamic",
+    "description" : "Liens vers les réseaux sociaux",
+    "icon" : "share",
     "fields" : [
         "custom_css",
         "layout",

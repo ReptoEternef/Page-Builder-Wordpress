@@ -1,6 +1,9 @@
 {
     "block_type" : "title",
     "display_name" : "Titre",
+    "category" : "text",
+    "description" : "Titre et sous-titre de section",
+    "icon" : "heading",
     "fields" : [
         "custom_css",
         "layout",

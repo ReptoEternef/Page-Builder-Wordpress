@@ -9,7 +9,10 @@ if (!isset($tabs[$active_tab])) {
 ?>
 
 <div class="wrap">
-    <h1>⚙️ Options OBWP</h1>
+    <h1 class="obwp-screen-title">
+        ⚙️ Options OBWP
+        <button type="button" class="obwp-screen-dark-toggle"></button>
+    </h1>
 
     <nav class="nav-tab-wrapper">
         <?php foreach ($tabs as $slug => $tab) : ?>
@@ -31,3 +34,22 @@ if (!isset($tabs[$active_tab])) {
         ?>
     </div>
 </div>
+
+<script>
+// Mode sombre, même choix que dans le page builder (localStorage obwp_builder_dark, classe posée dans admin_head)
+(function () {
+    const btn = document.querySelector('.obwp-screen-dark-toggle');
+    const render = () => {
+        const dark = document.documentElement.classList.contains('obwp-dark');
+        btn.textContent = dark ? '☀ Mode clair' : '☾ Mode sombre';
+        btn.setAttribute('aria-pressed', dark ? 'true' : 'false');
+    };
+    btn.addEventListener('click', () => {
+        const dark = !document.documentElement.classList.contains('obwp-dark');
+        document.documentElement.classList.toggle('obwp-dark', dark);
+        try { localStorage.setItem('obwp_builder_dark', dark ? '1' : '0'); } catch (e) {}
+        render();
+    });
+    render();
+})();
+</script>

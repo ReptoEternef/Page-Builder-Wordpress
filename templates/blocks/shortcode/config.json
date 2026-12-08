@@ -1,6 +1,9 @@
 {
     "block_type" : "shortcode",
     "display_name" : "Shortcode",
+    "category" : "advanced",
+    "description" : "Insère un shortcode (par exemple le formulaire d'un plugin)",
+    "icon" : "shortcode",
     "fields" : [
         "custom_css",
         "layout",

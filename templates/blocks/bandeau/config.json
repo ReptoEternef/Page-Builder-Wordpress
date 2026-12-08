@@ -1,6 +1,9 @@
 {
     "block_type" : "bandeau",
     "display_name" : "Bandeau",
+    "category" : "layout",
+    "description" : "Bande avec un titre sur une image de fond",
+    "icon" : "align-wide",
     "fields" : [
         "custom_css",
         "layout",

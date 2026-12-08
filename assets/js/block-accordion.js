@@ -30,6 +30,7 @@ function initBlockAccordions() {
             
             // Toggle
             blockAdmin.classList.toggle('obwp-collapsed');
+            if (!blockBody) return; // conteneur : pas de corps animé, le CSS masque son contenu
             
             // Animation smooth
             if (blockAdmin.classList.contains('obwp-collapsed')) {
@@ -72,6 +73,7 @@ function initAccordionForBlock(blockElement) {
         const blockBody = blockAdmin.querySelector('.obwp-block-body');
         
         blockAdmin.classList.toggle('obwp-collapsed');
+        if (!blockBody) return; // conteneur : pas de corps animé, le CSS masque son contenu
         
         if (blockAdmin.classList.contains('obwp-collapsed')) {
             blockBody.style.maxHeight = blockBody.scrollHeight + 'px';

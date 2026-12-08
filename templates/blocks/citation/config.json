@@ -1,6 +1,9 @@
 {
     "block_type" : "citation",
     "display_name" : "Citation",
+    "category" : "text",
+    "description" : "Citation avec sa source",
+    "icon" : "format-quote",
     "fields" : [
         "custom_css",
         "layout",

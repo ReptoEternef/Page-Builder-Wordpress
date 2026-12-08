@@ -1,6 +1,9 @@
 {
     "block_type": "image",
     "display_name": "Image",
+    "category" : "media",
+    "description" : "Une image, avec légende et lien",
+    "icon" : "format-image",
     "fields": [
         "custom_css",
         "layout",

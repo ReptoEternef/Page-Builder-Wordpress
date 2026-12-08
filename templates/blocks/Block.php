@@ -14,6 +14,11 @@ abstract class OBWP_Block {
     public array $option_fields;
     // Réglages par champ venant de config.json, ex. ['address' => ['trad' => false]] (lus par page-builder.js)
     public array $field_settings = [];
+    // Sélecteur de blocs (config.json : "category", "description", "icon" = nom de dashicon sans le préfixe).
+    // Remplis par obwp_scan_blocks_directory(), pour ne pas toucher au constructeur de chaque bloc.
+    public string $category = '';
+    public string $description = '';
+    public string $icon = '';
 
     public function __construct(
         $type,

@@ -1,6 +1,9 @@
 {
     "block_type" : "popup",
     "display_name" : "Popup",
+    "category" : "dynamic",
+    "description" : "Fenêtre qui s'affiche par-dessus la page",
+    "icon" : "external",
     "fields" : [
         "custom_css",
         "layout",

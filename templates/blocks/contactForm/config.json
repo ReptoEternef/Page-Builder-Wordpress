@@ -1,6 +1,9 @@
 {
     "block_type" : "contactForm",
     "display_name" : "Formulaire de contact",
+    "category" : "dynamic",
+    "description" : "Formulaire qui vous envoie un message par e-mail",
+    "icon" : "email",
     "fields" : [
         "custom_css",
         "layout",

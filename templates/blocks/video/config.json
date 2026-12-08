@@ -1,6 +1,9 @@
 {
     "block_type": "video",
     "display_name": "Vidéo",
+    "category" : "media",
+    "description" : "Vidéo YouTube ou fichier vidéo",
+    "icon" : "video-alt3",
     "fields": [
         { "name": "custom_css", "trad": false },
         "layout",

@@ -53,12 +53,36 @@ function obwp_scan_blocks_directory($blocks_dir, $blocks_library = [], $source =
             require_once $class_path;
             // false : ne pas déclencher les autoloaders des plugins
             if (class_exists($class_name, false)) {
-                $blocks_library[$block_name] = new $class_name();
+                $block = new $class_name();
+                obwp_set_block_picker_info($block, $block_folder, $block_name);
+                $blocks_library[$block_name] = $block;
             }
         }
     }
     
     return $blocks_library;
+}
+
+/**
+ * Infos du sélecteur de blocs, lues dans le config.json du dossier du bloc : "category", "description", "icon".
+ * Bloc surchargé par un enfant dont le config.json ne les donne pas : on reprend celles du parent.
+ */
+function obwp_set_block_picker_info($block, $block_folder, $block_name) {
+    if (!($block instanceof OBWP_Block)) return;
+
+    $keys = ['category', 'description', 'icon'];
+    $configs = [$block_folder . '/config.json', get_template_directory() . '/templates/blocks/' . $block_name . '/config.json'];
+
+    foreach ($configs as $config_path) {
+        if (!file_exists($config_path)) continue;
+        $config = json_decode(file_get_contents($config_path), true);
+        if (!is_array($config)) continue;
+        foreach ($keys as $key) {
+            if ($block->$key === '' && !empty($config[$key]) && is_string($config[$key])) {
+                $block->$key = $config[$key];
+            }
+        }
+    }
 }
 
 // Dropdown to select a block to add
@@ -94,6 +118,29 @@ function obwp_dropdown_lang_selector($lang_array) {
 }
 
 
+// Version du format de _page_blocks. Elle est enregistrée à part, dans la postmeta _page_blocks_version,
+// pour que le JSON garde sa forme (un ancien thème ou du code externe le lit toujours).
+// Pour changer le format : incrémenter, puis ajouter dans obwp_get_blocks_migrations() la migration
+// N => fonction qui convertit les blocs du format N-1 vers le format N.
+define('OBWP_BLOCKS_FORMAT', 1);
+
+function obwp_get_blocks_migrations(): array {
+    return [
+        // 2 => function (array $blocks): array { ...; return $blocks; },
+    ];
+}
+
+// Convertit des blocs enregistrés au format $from vers le format actuel, migration par migration
+function obwp_migrate_blocks(array $blocks, int $from): array {
+    $migrations = obwp_get_blocks_migrations();
+    for ($version = $from + 1; $version <= OBWP_BLOCKS_FORMAT; $version++) {
+        if (isset($migrations[$version])) {
+            $blocks = $migrations[$version]($blocks);
+        }
+    }
+    return $blocks;
+}
+
 // Simple function to get the JSON of saved blocks in page from the meta key _page_blocks
 function obwp_get_blocks_in_page(int $post_id): array {
     $json_meta = get_post_meta($post_id, '_page_blocks', true);
@@ -101,7 +148,17 @@ function obwp_get_blocks_in_page(int $post_id): array {
     $decoded = $json_meta ? json_decode($json_meta, true) : [];
 
     // JSON corrompu en base : tableau vide plutôt qu'une fatale (type de retour array)
-    return is_array($decoded) ? $decoded : [];
+    if (!is_array($decoded)) {
+        return [];
+    }
+
+    // Pages enregistrées avant le versionnage : format 1
+    $version = (int) get_post_meta($post_id, '_page_blocks_version', true) ?: 1;
+    if ($version > OBWP_BLOCKS_FORMAT) {
+        error_log('OBWP : _page_blocks du post ' . $post_id . ' au format ' . $version . ', plus récent que ce thème (' . OBWP_BLOCKS_FORMAT . ').');
+    }
+
+    return obwp_migrate_blocks($decoded, $version);
 }
 
 // Displays an error if metabox's callback is missing
@@ -514,6 +571,16 @@ function load_child_then_parent(string $file, string $file_name) {
 
 $page_builder_script = '';
 
+// Mode sombre du page builder et de l'écran Options du thème (bouton dans chacun, choix commun mémorisé
+// dans le navigateur) : la classe est posée dès le <head> pour éviter un flash blanc au chargement
+add_action('admin_head', function() {
+    global $pagenow, $post;
+    $is_builder = $pagenow === 'post.php' && $post && $post->post_type === 'page';
+    $is_obwp_screen = $pagenow === 'admin.php' && ($_GET['page'] ?? '') === 'obwp-theme-options';
+    if (!$is_builder && !$is_obwp_screen) return;
+    echo "<script>try{if(localStorage.getItem('obwp_builder_dark')==='1'){document.documentElement.classList.add('obwp-dark');}}catch(e){}</script>\n";
+});
+
 add_action('admin_enqueue_scripts', function($hook) {
     global $post;
     
@@ -699,15 +766,16 @@ function obwp_get_builder_caps() {
     return [
         'obwp_manage_blocks'    => 'Ajouter, insérer, dupliquer, déplacer et supprimer des blocs',
         'obwp_advanced_options' => 'Options avancées des blocs (CSS personnalisé, classes CSS)',
+        'obwp_container_layout' => 'Mise en page des conteneurs (disposition, pleine largeur, texture)',
     ];
 }
 
-// Rôles qui reçoivent chaque capacité. Par défaut (onglet jamais enregistré) : l'éditeur gère les blocs
-// (il pouvait déjà en ajouter avant), les options avancées restent aux administrateurs.
+// Rôles qui reçoivent chaque capacité. Par défaut (onglet jamais enregistré) : aucun rôle,
+// seuls les administrateurs ont les droits du builder.
 function obwp_get_roles_caps() {
     $saved = get_option('obwp_roles', null);
     if (!is_array($saved)) {
-        return ['obwp_manage_blocks' => ['editor'], 'obwp_advanced_options' => []];
+        return ['obwp_manage_blocks' => [], 'obwp_advanced_options' => [], 'obwp_container_layout' => []];
     }
     return $saved;
 }
@@ -725,11 +793,11 @@ add_filter('user_has_cap', function($allcaps, $caps, $args, $user) {
         return $allcaps;
     }
 
+    // L'onglet Droits fait foi : on accorde ET on retire (une capacité OBWP restée dans un rôle en base,
+    // ajoutée par un plugin de gestion des rôles par exemple, ne doit pas passer outre une case décochée)
     $roles_caps = obwp_get_roles_caps();
     foreach ($builder_caps as $cap) {
-        if (array_intersect((array) $user->roles, (array) ($roles_caps[$cap] ?? []))) {
-            $allcaps[$cap] = true;
-        }
+        $allcaps[$cap] = (bool) array_intersect((array) $user->roles, (array) ($roles_caps[$cap] ?? []));
     }
     return $allcaps;
 }, 10, 4);
@@ -758,18 +826,28 @@ function obwp_index_blocks_by_id(array $blocks, array &$index = []): array {
  *   et on n'y reprend que les valeurs envoyées, bloc par bloc, retrouvés par ID.
  * - Sans obwp_advanced_options : les champs avancés gardent leur ancienne valeur.
  */
+// Réglages de mise en page par type de bloc : réservés au droit « Mise en page des conteneurs » (obwp_container_layout).
+// Filtrable pour un bloc de thème enfant.
+function obwp_get_layout_fields(): array {
+    return apply_filters('obwp_layout_fields', [
+        'container' => ['layout', 'full-width', 'textured'],
+    ]);
+}
+
 function obwp_enforce_builder_caps(array $new_blocks, array $old_blocks): array {
     $can_structure = current_user_can('obwp_manage_blocks');
     $can_advanced  = current_user_can('obwp_advanced_options');
-    if ($can_structure && $can_advanced) {
+    $can_layout    = current_user_can('obwp_container_layout');
+    if ($can_structure && $can_advanced && $can_layout) {
         return $new_blocks;
     }
 
     $new_by_id = obwp_index_blocks_by_id($new_blocks);
     $old_by_id = obwp_index_blocks_by_id($old_blocks);
     $advanced_fields = obwp_get_advanced_fields();
+    $layout_fields = obwp_get_layout_fields();
 
-    $apply = function(array $blocks, bool $from_old) use (&$apply, $new_by_id, $old_by_id, $can_advanced, $advanced_fields) {
+    $apply = function(array $blocks, bool $from_old) use (&$apply, $new_by_id, $old_by_id, $can_advanced, $advanced_fields, $can_layout, $layout_fields) {
         $result = [];
         foreach ($blocks as $block) {
             if (!is_array($block)) continue;
@@ -781,11 +859,19 @@ function obwp_enforce_builder_caps(array $new_blocks, array $old_blocks): array 
                 $values = $new_by_id[$id]['values'] ?? $values;
             }
 
-            if (!$can_advanced && is_array($values)) {
-                $old_values = ($id !== null && isset($old_by_id[$id]['values']) && is_array($old_by_id[$id]['values']))
-                    ? $old_by_id[$id]['values']
-                    : [];
-                foreach ($advanced_fields as $field) {
+            $old_values = ($id !== null && isset($old_by_id[$id]['values']) && is_array($old_by_id[$id]['values']))
+                ? $old_by_id[$id]['values']
+                : [];
+            $locked_fields = [];
+            if (!$can_advanced) {
+                $locked_fields = $advanced_fields;
+            }
+            if (!$can_layout) {
+                $locked_fields = array_merge($locked_fields, $layout_fields[$block['type'] ?? ''] ?? []);
+            }
+
+            if ($locked_fields && is_array($values)) {
+                foreach ($locked_fields as $field) {
                     if (array_key_exists($field, $old_values)) {
                         $values[$field] = $old_values[$field];
                     } else {
@@ -829,8 +915,95 @@ add_action('save_post', function($post_id) {
         }
         
         update_post_meta($post_id, '_page_blocks', wp_slash($blocks_json));
+        update_post_meta($post_id, '_page_blocks_version', OBWP_BLOCKS_FORMAT);
     }
 });
+
+// ================================
+//      HISTORIQUE (RÉVISIONS WP)
+// ================================
+// Depuis WP 6.4, une postmeta déclarée avec revisions_enabled est copiée dans chaque révision
+// et remise en place quand on restaure une révision (écran Révisions natif de WordPress).
+add_action('init', function() {
+    register_post_meta('page', '_page_blocks', ['single' => true, 'type' => 'string', 'revisions_enabled' => true]);
+    register_post_meta('page', '_page_blocks_version', ['single' => true, 'type' => 'integer', 'revisions_enabled' => true]);
+});
+
+// Restauration d'une révision : WP remplace les métas de la page par celles de la révision (priorité 10).
+// On note les blocs d'avant (priorité 5) pour :
+// - garder les blocs de la page si la révision date d'avant l'historique (sans _page_blocks, WP viderait la page) ;
+// - appliquer les mêmes droits qu'à l'enregistrement (sans « Structure », seules les valeurs reviennent).
+add_action('wp_restore_post_revision', function($post_id) {
+    $GLOBALS['obwp_blocks_before_restore'] = obwp_get_blocks_in_page($post_id);
+}, 5);
+
+add_action('wp_restore_post_revision', function($post_id, $revision_id) {
+    if (!isset($GLOBALS['obwp_blocks_before_restore'])) return;
+    $before = $GLOBALS['obwp_blocks_before_restore'];
+    unset($GLOBALS['obwp_blocks_before_restore']);
+
+    if (!metadata_exists('post', $revision_id, '_page_blocks')) {
+        $blocks = $before;
+    } else {
+        $blocks = obwp_enforce_builder_caps(obwp_get_blocks_in_page($post_id), $before);
+    }
+
+    update_post_meta($post_id, '_page_blocks', wp_slash(json_encode($blocks, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT)));
+    update_post_meta($post_id, '_page_blocks_version', OBWP_BLOCKS_FORMAT);
+
+    // Les métas sont remises après la révision créée par wp_update_post : on enregistre l'état restauré
+    // comme nouvelle révision, comme WP le fait pour le contenu classique
+    wp_save_post_revision($post_id);
+}, 20, 2);
+
+// Version lisible des blocs pour l'écran « Comparer les révisions » : une ligne par bloc et par valeur
+function obwp_blocks_to_text(array $blocks, array $library, int $depth = 0): string {
+    $indent = str_repeat('    ', $depth);
+    $lines = [];
+
+    // Valeur => lignes « chemin : texte » (valeurs traduites, listes de champs…)
+    $flatten = function($value, string $path) use (&$flatten, &$lines, $indent) {
+        if (is_array($value)) {
+            foreach ($value as $key => $sub) {
+                $flatten($sub, $path === '' ? (string) $key : $path . ' › ' . $key);
+            }
+            return;
+        }
+        if (is_bool($value)) {
+            $value = $value ? 'oui' : 'non';
+        }
+        $text = trim(preg_replace('/\s+/u', ' ', html_entity_decode(wp_strip_all_tags((string) $value), ENT_QUOTES, 'UTF-8')));
+        if ($text !== '') {
+            $lines[] = $indent . '    ' . $path . ' : ' . $text;
+        }
+    };
+
+    foreach ($blocks as $block) {
+        $type = $block['type'] ?? '?';
+        $name = isset($library[$type]) ? $library[$type]->display_name : $type;
+        $lines[] = $indent . '■ ' . (!empty($block['label']) ? $block['label'] . ' (' . $name . ')' : $name);
+        $flatten($block['values'] ?? [], '');
+        if (!empty($block['children']) && is_array($block['children'])) {
+            $lines[] = rtrim(obwp_blocks_to_text($block['children'], $library, $depth + 1));
+        }
+    }
+
+    return implode("\n", array_filter($lines, 'strlen'));
+}
+
+add_filter('wp_get_revision_ui_diff', function($return, $compare_from, $compare_to) {
+    if (get_post_type($compare_to->post_parent ?: $compare_to->ID) !== 'page') return $return;
+
+    $library = obwp_get_library();
+    $from = $compare_from ? obwp_blocks_to_text(obwp_get_blocks_in_page($compare_from->ID), $library) : '';
+    $to = obwp_blocks_to_text(obwp_get_blocks_in_page($compare_to->ID), $library);
+
+    $diff = wp_text_diff($from, $to, ['show_split_view' => true, 'title_left' => 'Retiré', 'title_right' => 'Ajouté']);
+    if ($diff) {
+        $return[] = ['id' => 'obwp_page_blocks', 'name' => 'Blocs de la page', 'diff' => $diff];
+    }
+    return $return;
+}, 10, 3);
 
 
 // Désactiver TinyMCE UNIQUEMENT côté front (pas dans l'admin)
@@ -878,8 +1051,23 @@ add_action('add_meta_boxes', function() {
     );
 });
 
-// Display the JSON that will be saved in DB
+// Sommaire des blocs (colonne de droite) : rempli et tenu à jour par page-builder.js
+add_action('add_meta_boxes', function() {
+    add_meta_box(
+        'obwp_outline',
+        'Sommaire des blocs',
+        function() {
+            echo '<div id="obwp-outline"></div>';
+        },
+        'page',
+        'side',
+        'default'
+    );
+});
+
+// Display the JSON that will be saved in DB (administrateurs seulement)
 add_action('add_meta_boxes', function($post) {
+    if (!current_user_can('manage_options')) return;
 
     add_meta_box(
         'page_blocks_json',

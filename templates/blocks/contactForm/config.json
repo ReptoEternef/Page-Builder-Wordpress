@@ -1,0 +1,12 @@
+{
+    "block_type" : "contactForm",
+    "display_name" : "Formulaire de contact",
+    "fields" : [
+        "custom_css",
+        "layout",
+        "full-width"
+    ],
+    "layouts" : [
+        "default"
+    ]
+}

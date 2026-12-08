@@ -299,22 +299,113 @@ add_action('admin_init', function() {
 
 // 1. Ajouter la page d'options
 add_action('admin_menu', function() {
-    add_theme_page(
-        'Options du thème',      // Titre de la page
-        'Options du thème',      // Titre du menu
-        'manage_options',        // Capacité
-        'obwp-theme-options',    // Slug
-        'render_theme_options'   // Callback
+    add_menu_page(
+        'Options du thème',        // Titre de la page
+        'Options du thème',        // Titre du menu
+        'manage_options',          // Capacité
+        'obwp-theme-options',      // Slug
+        'render_theme_options',    // Callback
+        'dashicons-admin-generic', // Icône
+        3                          // Position (juste sous Tableau de bord)
     );
 });
 
 function render_theme_options() {
-    include get_template_directory() . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'admin-option-page.php';
+    include get_template_directory() . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'admin-obwp-screen.php';
+}
+
+/**
+ * Onglets de l'écran OBWP. Un module ou un thème enfant ajoute le sien avec :
+ * add_filter('obwp_admin_tabs', function($tabs) {
+ *     $tabs['agenda'] = ['label' => 'Agenda', 'capability' => 'manage_options', 'file' => __DIR__ . '/admin/agenda.php'];
+ *     return $tabs; // 'callback' => 'ma_fonction' est accepté à la place de 'file'
+ * });
+ */
+function obwp_get_admin_tabs() {
+    $tabs = [
+        'general' => [
+            'label'      => 'Général',
+            'capability' => 'manage_options',
+            'file'       => get_template_directory() . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'admin-option-page.php',
+        ],
+        'updates' => [
+            'label'      => 'Mises à jour',
+            'capability' => 'manage_options',
+            'file'       => get_template_directory() . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'admin-tab-updates.php',
+        ],
+        'contact' => [
+            'label'      => 'Contact',
+            'capability' => 'manage_options',
+            'file'       => get_template_directory() . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'admin-tab-contact.php',
+        ],
+    ];
+
+    $tabs = apply_filters('obwp_admin_tabs', $tabs);
+
+    return array_filter($tabs, function($tab) {
+        return current_user_can($tab['capability'] ?? 'manage_options');
+    });
 }
 
 add_action('admin_init', function() {
     register_setting('obwp_options_group', 'obwp_options');
+
+    // Onglet Contact : adresses qui reçoivent les messages de contact
+    register_setting('obwp_contact_group', 'obwp_contact', [
+        'sanitize_callback' => function($input) {
+            $raw = $input['recipients'] ?? '';
+            if (is_array($raw)) {
+                $raw = implode("\n", $raw); // un input par adresse
+            }
+            $lines = preg_split('/[\s,;]+/', (string) $raw, -1, PREG_SPLIT_NO_EMPTY);
+            $valid = [];
+            $invalid = [];
+            foreach ($lines as $line) {
+                $email = sanitize_email($line);
+                if ($email && is_email($email)) {
+                    $valid[] = $email;
+                } else {
+                    $invalid[] = $line;
+                }
+            }
+            if ($invalid) {
+                add_settings_error('obwp_contact', 'obwp_contact_invalid', 'Adresses ignorées car invalides : ' . esc_html(implode(', ', $invalid)));
+            }
+
+            $sender_email = sanitize_email($input['sender_email'] ?? '');
+            if (!empty($input['sender_email']) && !is_email($sender_email)) {
+                add_settings_error('obwp_contact', 'obwp_contact_sender_invalid', 'Adresse d\'expédition ignorée car invalide : ' . esc_html($input['sender_email']));
+                $sender_email = '';
+            }
+
+            return [
+                'recipients'         => array_values(array_unique($valid)),
+                'sender_name'        => sanitize_text_field($input['sender_name'] ?? ''),
+                'sender_email'       => $sender_email,
+                'recaptcha_site_key' => sanitize_text_field($input['recaptcha_site_key'] ?? ''),
+                'recaptcha_secret'   => sanitize_text_field($input['recaptcha_secret'] ?? ''),
+            ];
+        },
+    ]);
 });
+
+/**
+ * Adresses qui reçoivent les messages de contact (onglet Contact de l'écran OBWP).
+ * Retourne l'e-mail d'administration du site si aucune adresse n'est renseignée.
+ */
+function obwp_get_contact_recipients() {
+    $contact = get_option('obwp_contact', []);
+    $recipients = $contact['recipients'] ?? [];
+
+    if (empty($recipients) || !is_array($recipients)) {
+        return [get_option('admin_email')];
+    }
+
+    return $recipients;
+}
+
+// Formulaire de contact : bloc contactForm, shortcode [contact_form], envoi, CPT des messages
+require_once get_template_directory() . '/includes/contact-form.php';
 
 add_filter('timber/twig', function ($twig) {
     $twig->enableDebug();
@@ -428,7 +519,7 @@ add_action('admin_enqueue_scripts', function($hook) {
             true
         ); */
     }
-    if ($hook === 'appearance_page_obwp-theme-options') {
+    if ($hook === 'toplevel_page_obwp-theme-options' && sanitize_key($_GET['tab'] ?? 'general') === 'general') {
         wp_enqueue_script(
             'obwp-option-page-js',
             get_template_directory_uri() . '/assets/js/obwp-option-page.js',
@@ -689,71 +780,24 @@ $updateChecker->setBranch('main'); */
 
 
 
-/**
- * Theme Update Checker - Debug
- * À placer temporairement dans functions.php pour diagnostiquer les problèmes
- */
+// Forcer la vérification des mises à jour (bouton de l'onglet « Mises à jour » de l'écran OBWP)
+add_action('admin_init', function() {
+    if (!isset($_GET['obwp_force_update_check']) || !current_user_can('manage_options')) {
+        return;
+    }
+    check_admin_referer('obwp_force_update_check');
 
-// Afficher les erreurs (à retirer en production)
-add_action('admin_notices', function() {
-    if (!current_user_can('manage_options')) {
-        return;
-    }
-    
-    // Vérifier que la bibliothèque est chargée
-    $lib_path = get_template_directory() . '/lib/plugin-update-checker/plugin-update-checker.php';
-    if (!file_exists($lib_path)) {
-        echo '<div class="notice notice-error"><p>❌ Plugin Update Checker non trouvé à : ' . esc_html($lib_path) . '</p></div>';
-        return;
-    }
-    
-    // Vérifier la version du thème
-    $theme = wp_get_theme();
-    echo '<div class="notice notice-info"><p>';
-    echo '📦 Thème : ' . esc_html($theme->get('Name')) . '<br>';
-    echo '🔢 Version actuelle : ' . esc_html($theme->get('Version')) . '<br>';
-    echo '📁 Slug : ' . esc_html($theme->get_stylesheet()) . '<br>';
-    echo '📂 Dossier : ' . esc_html(get_template_directory());
-    echo '</p></div>';
-    
-    // Tester la connexion GitHub
-    if (isset($_GET['test_github'])) {
-        $url = 'https://api.github.com/repos/ReptoEternef/Page-Builder-Wordpress/releases/latest';
-        $response = wp_remote_get($url);
-        
-        if (is_wp_error($response)) {
-            echo '<div class="notice notice-error"><p>❌ Erreur GitHub : ' . esc_html($response->get_error_message()) . '</p></div>';
-        } else {
-            $body = json_decode(wp_remote_retrieve_body($response), true);
-            echo '<div class="notice notice-success"><p>';
-            echo '✅ Connexion GitHub OK<br>';
-            if (isset($body['tag_name'])) {
-                echo '🏷️ Dernière release : ' . esc_html($body['tag_name']) . '<br>';
-                echo '📅 Publiée le : ' . esc_html($body['published_at']);
-            }
-            echo '</p></div>';
+    global $themeUpdateChecker;
+    $errors = [];
+    if (isset($themeUpdateChecker)) {
+        $themeUpdateChecker->checkForUpdates();
+        foreach ($themeUpdateChecker->getLastRequestApiErrors() as $api_error) {
+            $errors[] = is_wp_error($api_error['error']) ? $api_error['error']->get_error_message() : (string) $api_error['url'];
         }
     }
-});
+    set_transient('obwp_update_check_errors', $errors, MINUTE_IN_SECONDS);
+    delete_site_transient('update_themes');
 
-// Ajouter un lien de test dans la barre d'admin
-add_action('admin_bar_menu', function($wp_admin_bar) {
-    if (!current_user_can('manage_options')) {
-        return;
-    }
-    
-    $wp_admin_bar->add_node([
-        'id'    => 'test-theme-update',
-        'title' => '🔍 Test Update GitHub',
-        'href'  => admin_url('themes.php?test_github=1'),
-    ]);
-}, 100);
-
-// Forcer la vérification des mises à jour
-add_action('admin_init', function() {
-    if (isset($_GET['force_update_check']) && current_user_can('manage_options')) {
-        delete_site_transient('update_themes');
-        wp_redirect(admin_url('themes.php'));
-        exit;
-    }
+    wp_safe_redirect(admin_url('admin.php?page=obwp-theme-options&tab=updates&checked=1'));
+    exit;
 });

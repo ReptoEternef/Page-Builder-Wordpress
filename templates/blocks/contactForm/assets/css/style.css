@@ -1,0 +1,48 @@
+/* Formulaire de contact (bloc contactForm et shortcode [contact_form])
+   Couleurs propres à chaque site : à surcharger dans le thème enfant. */
+
+.CFM-container {
+    width: fit-content;
+    margin: auto;
+}
+
+.CFM {
+    display: flex;
+    flex-direction: column;
+    gap: 15px;
+}
+
+.CFM .CFM-inputs {
+    display: flex;
+    flex-direction: column;
+}
+
+.CFM .CFM-inputs input,
+.CFM .CFM-inputs textarea {
+    font-size: 1rem;
+}
+
+.CFM button {
+    background-color: rgba(255, 255, 255, 0);
+    cursor: pointer;
+    font-size: 1rem;
+}
+
+.CFM .g-recaptcha {
+    margin: auto;
+}
+
+/* Honeypot : hors écran plutôt que display:none */
+.CFM .CFM-hp {
+    position: absolute;
+    left: -9999px;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+}
+
+@media (min-width: 800px) {
+    .CFM {
+        width: 500px;
+    }
+}

@@ -4,9 +4,6 @@ $available_langs = obwp_get_available_langs();
 $page_transitions = $options['page_transitions'] ?? false;
 ?>
 
-<div class="wrap">
-    <h1>⚙️ Options OBWP</h1>
-
     <form method="post" action="options.php">
         <?php settings_fields('obwp_options_group'); ?>
 
@@ -60,8 +57,6 @@ $page_transitions = $options['page_transitions'] ?? false;
 
         <?php submit_button('Enregistrer les options'); ?>
     </form>
-</div>
-
 <style>
 .obwp-option-section {
     background: #fff;

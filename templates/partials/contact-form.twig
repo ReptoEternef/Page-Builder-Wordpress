@@ -1,0 +1,46 @@
+{# Formulaire de contact OBWP : utilisé par le bloc contactForm et le shortcode [contact_form].
+   Classes .CFM* conservées pour rester compatible avec le CSS des anciens plugins. #}
+{% set t = contact.texts %}
+
+<div id="obwp-contact-form" class="CFM-container">
+    <form method="POST" action="{{ contact.action|e('html_attr') }}" class="CFM">
+        <input type="hidden" name="action" value="obwp_contact">
+        <input type="hidden" name="redirect" value="{{ contact.redirect|e('html_attr') }}">
+
+        <div class="CFM-name CFM-inputs">
+            <label for="obwp-contact-name">{{ t.name }}</label>
+            <input type="text" id="obwp-contact-name" name="name" placeholder="{{ t.name_ph }}" maxlength="200" required>
+        </div>
+        <div class="CFM-email CFM-inputs">
+            <label for="obwp-contact-email">{{ t.email }}</label>
+            <input type="email" id="obwp-contact-email" name="email" placeholder="{{ t.email_ph }}" required>
+        </div>
+        <div class="CFM-message CFM-inputs">
+            <label for="obwp-contact-message">{{ t.message }}</label>
+            <textarea id="obwp-contact-message" name="message" rows="6" placeholder="{{ t.message_ph }}" maxlength="10000" required></textarea>
+        </div>
+
+        {# Honeypot : champ invisible pour les humains, rempli par les bots #}
+        <div class="CFM-hp" aria-hidden="true">
+            <input type="text" name="website" tabindex="-1" autocomplete="off">
+        </div>
+
+        {% if contact.site_key %}
+            <div class="g-recaptcha" data-sitekey="{{ contact.site_key|e('html_attr') }}"></div>
+        {% endif %}
+
+        <button type="submit" class="main-button">{{ t.send }}</button>
+    </form>
+
+    <div id="cfm-feedback">
+        {% if contact.status == 'ok' %}
+            <div class="success">{{ t.ok }}</div>
+        {% elseif contact.status %}
+            <div class="error">{{ t[contact.status] }}</div>
+        {% endif %}
+    </div>
+
+    {% if contact.site_key %}
+        <script src="https://www.google.com/recaptcha/api.js?hl={{ contact.hl|e('url') }}" async defer></script>
+    {% endif %}
+</div>

@@ -109,7 +109,8 @@ function obwpConfirmDialog(title, message, confirmLabel) {
 // Generates UI around blocks (arrows and delete)
 function addUIElements(blockInstance) {
 
-    if (userRole != 'administrator') {
+    // Flèches et suppression : capacité obwp_manage_blocks (aussi vérifié à la sauvegarde)
+    if (!canManageBlocks) {
         return;
     }
 
@@ -181,6 +182,35 @@ function addUIElements(blockInstance) {
         backupDeleteBtn.innerHTML = 'X';
         icon.appendChild(backupDeleteBtn);
     }
+}
+
+// Le champ est-il commun à toutes les langues ? Ordre de priorité :
+// 1. config.json du bloc : { "name": "address", "trad": false } (ou "trad": true pour forcer la traduction)
+// 2. attribut HTML data-field-trad="notrad" (ancien système, gardé en repli)
+// 3. liste globale staticFields (anciens blocs)
+// Champs dynamiques (video_link_0) : on lit le réglage du nom de base (video_link).
+function isFieldStatic(block, fieldName, fieldEl = null) {
+    const settings = block.fieldSettings || {};
+    const conf = settings[fieldName] ?? settings[String(fieldName).replace(/_\d+$/, '')];
+    if (conf && typeof conf.trad === 'boolean') {
+        return !conf.trad;
+    }
+    if (fieldEl && fieldEl.dataset && fieldEl.dataset.fieldTrad === 'notrad') {
+        return true;
+    }
+    return staticFields.includes(fieldName);
+}
+
+// Lecture tolérante : si un champ a changé de statut (valeur simple <-> objet par langue),
+// on affiche quand même l'ancienne valeur au lieu de planter ou d'afficher un champ vide
+function readFieldValue(value, isStatic) {
+    const isLangObject = value !== null && typeof value === 'object' && !Array.isArray(value);
+    if (isLangObject) {
+        return isStatic
+            ? (value[selectedLang] ?? Object.values(value)[0] ?? '')
+            : (value[selectedLang] ?? '');
+    }
+    return value ?? '';
 }
 
 // Source - https://stackoverflow.com/a
@@ -297,6 +327,9 @@ class Block {
             this.displayName = blocksLibrary[this.type].display_name;
             this.wys = [];
             this.addFieldBtns = {};
+            // Réglages par champ du config.json (ex. { address: { trad: false } }). PHP envoie [] quand c'est vide.
+            const settings = blocksLibrary[this.type].field_settings;
+            this.fieldSettings = (settings && !Array.isArray(settings)) ? settings : {};
         } else {
             // Block racine → aucune info liée à blocksLibrary
             this.html = null;
@@ -342,22 +375,25 @@ class Block {
         this[fieldType] = fieldsFromDOM;
     }
 
-    // Champs dynamiques (add-field, ex. video_link_0) : absents de fields/option_fields, gérés via staticFields
+    // Champs dynamiques (add-field, ex. video_link_0) : réglage du nom de base dans config.json, sinon staticFields
     setFieldsTrad(field, value) {
-        // Check if field needs to be translated or not
-        // first checks if it runs in the old or new way (old way being a simple array)
         const fieldEl = this.fields[field] || this.option_fields[field] || undefined;
-        const fieldTrad = fieldEl && fieldEl.dataset.fieldTrad
-            ? fieldEl.dataset.fieldTrad
-            : undefined;
-        
-        const isStatic = fieldTrad === "notrad" || staticFields.includes(field);
+        const isStatic = isFieldStatic(this, field, fieldEl);
+
         // on met à jour la valeur dans le bloc correspondant
         if (!isStatic) {
             const selectedLang = langSelector.value;
+            let current = this.values[field];
 
-            this.values[field] = this.values[field] || {};
-            this.values[field][selectedLang] = value;
+            // Ancienne valeur simple (champ passé de non traduit à traduit) : gardée dans la langue par défaut
+            if (!current || typeof current !== 'object' || Array.isArray(current)) {
+                current = (current === undefined || current === null || current === '')
+                    ? {}
+                    : { [langSelector.options[0].value]: current };
+            }
+
+            current[selectedLang] = value;
+            this.values[field] = current;
         } else {
             this.values[field] = value;
         }
@@ -402,12 +438,7 @@ class Block {
             const fieldEl = this[fieldType][fieldName];
             if (!fieldEl) continue;
 
-            const fieldTrad = this[fieldType][fieldName]
-                ? fieldEl.dataset.fieldTrad
-                : '';
-            const value = staticFields.includes(fieldName) || fieldTrad === 'notrad'
-            ? (this.values[fieldName] ?? '')
-            : (this.values[fieldName][selectedLang] ?? '');
+            const value = readFieldValue(this.values[fieldName], isFieldStatic(this, fieldName, fieldEl));
 
             // Checks checkboxes if they're true
             if (fieldEl.type === 'checkbox' && value === true) {
@@ -506,24 +537,114 @@ let builderBroken = false;
 const usedBlockIDs = new Set();
 let builderReady = false;       // passe à true une fois les blocs de la page chargés
 let hasUnsavedChanges = false;  // modifications du builder pas encore enregistrées
+// Enregistrement en cours : à l'envoi du formulaire, TinyMCE sauvegarde ses éditeurs et déclenche 'change',
+// ce qui remettait hasUnsavedChanges à true juste après qu'on l'a effacé (alerte en enregistrant au clavier)
+let obwpSubmitting = false;
 
 function markUnsaved() {
-    if (builderReady && !builderBroken) hasUnsavedChanges = true;
+    if (builderReady && !builderBroken && !obwpSubmitting) hasUnsavedChanges = true;
 }
 
 // Alerte du navigateur si on quitte la page avec des modifications du builder non enregistrées.
 // WordPress ne surveille que le titre et l'éditeur classique (absent des pages), pas les blocs.
 window.addEventListener('beforeunload', (e) => {
-    if (!hasUnsavedChanges) return;
+    if (!hasUnsavedChanges || obwpSubmitting) return;
     e.preventDefault();
     e.returnValue = '';
 });
 
 // Publier / Mettre à jour / Enregistrer le brouillon : plus d'alerte.
 // (L'aperçu soumet le formulaire via jQuery, sans événement submit natif : l'alerte reste active, c'est voulu.)
-document.getElementById('post')?.addEventListener('submit', () => {
+document.getElementById('post')?.addEventListener('submit', (e) => {
+    obwpSubmitting = true;
+    const wasDirty = hasUnsavedChanges;
+    // Envoi annulé par un autre script (validation...) : on rétablit la protection
+    setTimeout(() => {
+        if (e.defaultPrevented) {
+            obwpSubmitting = false;
+            hasUnsavedChanges = hasUnsavedChanges || wasDirty;
+        }
+    }, 0);
+
+    // Dernière synchro de tous les éditeurs du builder juste avant l'envoi : le JSON enregistré n'est jamais en retard
+    if (window.tinymce && !builderBroken) {
+        tinymce.editors.forEach(editor => {
+            if (editor.targetElm && editor.targetElm.dataset.blockId) setupTinyMCE(editor);
+        });
+        exportPageJSON(false);
+    }
     hasUnsavedChanges = false;
+    obwpRememberPosition();
 });
+
+// Raccourci d'enregistrement, partout dans la page (champs et TinyMCE compris) : Alt+Entrée ou Cmd/Ctrl+S.
+// Brouillon / en attente : « Enregistrer le brouillon » (pour ne jamais publier par accident), sinon « Mettre à jour ».
+function obwpSaveShortcut(e) {
+    const isAltEnter = e.altKey && !e.metaKey && !e.ctrlKey && e.key === 'Enter';
+    const isCmdS = (e.metaKey || e.ctrlKey) && !e.altKey && (e.key === 's' || e.key === 'S');
+    if (!isAltEnter && !isCmdS) return;
+
+    e.preventDefault();
+    const saveDraftBtn = document.getElementById('save-post');
+    const publishBtn = document.getElementById('publish');
+    const target = (saveDraftBtn && saveDraftBtn.offsetParent !== null) ? saveDraftBtn : publishBtn;
+    if (target && !target.disabled) target.click();
+}
+document.addEventListener('keydown', obwpSaveShortcut, true);
+
+// Retour au même endroit après l'enregistrement : on note le premier bloc visible (et son décalage),
+// plus les blocs repliés, puis on les rétablit au rechargement. Repère par bloc plutôt que par scrollY,
+// parce que le bandeau « Page mise à jour » de WordPress décale toute la page.
+const OBWP_RESTORE_KEY = 'obwp_restore_' + (document.getElementById('post_ID')?.value || '');
+const obwpTinyInits = []; // promesses d'init TinyMCE : la hauteur de la page n'est juste qu'après
+
+function obwpRememberPosition() {
+    try {
+        const items = Array.from(document.querySelectorAll('#_page_blocks .block-item'));
+        const anchor = items.find(el => el.getBoundingClientRect().top >= 0)
+            || items.find(el => el.getBoundingClientRect().bottom > 0);
+        const collapsed = Array.from(document.querySelectorAll('#_page_blocks .obwp-block-admin.obwp-collapsed'))
+            .map(el => el.closest('.block-item')?.id)
+            .filter(Boolean);
+
+        sessionStorage.setItem(OBWP_RESTORE_KEY, JSON.stringify({
+            time: Date.now(),
+            scrollY: window.scrollY,
+            anchorId: anchor ? anchor.id : null,
+            anchorTop: anchor ? anchor.getBoundingClientRect().top : 0,
+            collapsed
+        }));
+    } catch (error) {
+        // sessionStorage indisponible : on recharge simplement en haut de page
+    }
+}
+
+function obwpRestorePosition() {
+    let saved = null;
+    try {
+        saved = JSON.parse(sessionStorage.getItem(OBWP_RESTORE_KEY));
+        sessionStorage.removeItem(OBWP_RESTORE_KEY);
+    } catch (error) {
+        return;
+    }
+    if (!saved || Date.now() - saved.time > 5 * 60 * 1000) return;
+
+    (saved.collapsed || []).forEach(id => {
+        const blockAdmin = document.getElementById(id)?.querySelector(':scope > .obwp-block-admin');
+        if (blockAdmin) blockAdmin.classList.add('obwp-collapsed');
+    });
+
+    Promise.allSettled(obwpTinyInits).then(() => {
+        setTimeout(() => {
+            const anchor = saved.anchorId ? document.getElementById(saved.anchorId) : null;
+            const y = anchor
+                ? anchor.getBoundingClientRect().top + window.scrollY - saved.anchorTop
+                : saved.scrollY;
+            window.scrollTo(0, Math.max(0, y));
+        }, 150);
+    });
+}
+
 const sideJSON = document.getElementById('page_blocks_json');
 const addBlockBtn = document.getElementById('add_block_btn');
 const rootContainer = document.querySelector('#_page_blocks .inside');
@@ -541,6 +662,9 @@ let staticFields = ['custom_css', 'color_context', 'blocks','layout', 'height', 
     'width_unit', 'height_unit', 'display_overlay', 'isDownloadable', 'btn_link', 'btn_text', 'display_btn', 'image'];
 let obwpOptions;
 let userRole;
+// Droits (capacités obwp_manage_blocks / obwp_advanced_options, réglées dans Options du thème > Droits)
+let canManageBlocks = false;
+let canAdvancedOptions = false;
 
 const pageRoot = new Block({
     type: 'root',
@@ -554,7 +678,15 @@ function initPageBuilder() {
     obwpOptions = php.obwp_options;
     pageRoot.DOM = rootContainer;
     userRole = php.user_role;
-    
+    canManageBlocks = !!php.can_manage_blocks;
+    canAdvancedOptions = !!php.can_advanced_options;
+
+    // Sans droit de structure : pas de sélecteur ni de bouton d'ajout dans la barre d'outils
+    if (!canManageBlocks) {
+        addBlockBtn.style.display = 'none';
+        blockTypeSelector.parentElement.style.display = 'none';
+    }
+
     displaySideJSON();
     
     try {
@@ -613,6 +745,7 @@ function initBlocks(block, parent) {
 document.addEventListener('DOMContentLoaded', () => {
     initPageBuilder();
     initTinyFor(pageRoot.DOM);
+    obwpRestorePosition();
 });
 
 
@@ -627,10 +760,9 @@ langSelector.addEventListener('change', () => {
         // Mettre à jour aussi les dynamic fields
         for (const baseName in block.addFieldBtns) {
             const fieldData = block.addFieldBtns[baseName];
-            const fieldTrad = fieldData.btn.dataset.fieldTrad;
             fieldData.fields.forEach(input => {
                 const fullName = input.name;
-                const isTrad = fieldTrad !== 'notrad' && !staticFields.includes(fullName);
+                const isTrad = !isFieldStatic(block, fullName, fieldData.btn);
                 
                 if (isTrad) {
                     input.value = block.values[fullName]?.[selectedLang] ?? '';
@@ -692,8 +824,8 @@ function renderBlock(blockInstance) {
     // Inject HTML
     singleBlockContainer.insertAdjacentHTML('beforeend', blockInstance.html);
 
-    // Hide advanced options if the user is not an administrator
-    if (userRole != 'administrator') {        
+    // Options avancées masquées sans la capacité obwp_advanced_options (aussi vérifié à la sauvegarde)
+    if (!canAdvancedOptions) {
         const advancedOptions = singleBlockContainer.querySelectorAll('.obwp-advanced-options');
         for (const el of advancedOptions) {
             el.style.display = 'none';
@@ -734,7 +866,13 @@ function containerBlock(blockInstance) {
     const containerDOM = blockInstance.DOM;
     const containerBlockSelector = containerDOM.querySelector("#block-type-selector");
     const containerAddBtn = containerDOM.querySelector(".container-btn");
-    
+
+    // Sans droit de structure : pas d'ajout dans le conteneur
+    if (!canManageBlocks) {
+        containerAddBtn.style.display = 'none';
+        if (containerBlockSelector) containerBlockSelector.parentElement.style.display = 'none';
+    }
+
     containerAddBtn.addEventListener('click', () => {
         const selectedBlock = containerBlockSelector.value;
         addBlock(blockInstance, selectedBlock);
@@ -893,11 +1031,17 @@ function initTinyFor(container) {
             config.paste_as_text = true;
         }
 
-        tinymce.init(config).then(editors => {
+        const tinyInit = tinymce.init(config);
+        obwpTinyInits.push(tinyInit);
+        tinyInit.then(editors => {
             const editor = editors[0];
             if (editor && !editor._listenersAdded) {
                 editor._listenersAdded = true;
-                editor.on('change NodeChange', () => setupTinyMCE(editor));
+                // Raccourci d'enregistrement aussi dans l'iframe de TinyMCE (prepend : avant la gestion d'Entrée de TinyMCE)
+                editor.on('keydown', e => obwpSaveShortcut(e), true);
+                // 'change' n'arrive qu'aux pauses de frappe / au blur et NodeChange pas à chaque lettre :
+                // on synchronise aussi à chaque frappe (input, keyup) et sur annuler/rétablir
+                editor.on('change NodeChange input keyup undo redo', () => setupTinyMCE(editor));
                 // Vraies modifications (frappe, mise en forme, collé, annuler/rétablir) : alerte avant de quitter
                 editor.on('input change undo redo', () => markUnsaved());
             }
@@ -1132,8 +1276,9 @@ function addFieldBtn(blockInstance) {
     
     addFieldBtns.forEach(btn => {
         const fieldBaseName = btn.dataset.fieldName; // ex: "video_link"
-        const fieldTrad = btn.dataset.fieldTrad;
-        
+        // 'notrad' si config.json (ou l'attribut du bouton, ou staticFields) dit que le champ n'est pas traduit
+        const fieldTrad = isFieldStatic(blockInstance, fieldBaseName, btn) ? 'notrad' : btn.dataset.fieldTrad;
+
         // Initialiser la structure si elle n'existe pas
         if (!blockInstance.addFieldBtns[fieldBaseName]) {
             blockInstance.addFieldBtns[fieldBaseName] = {

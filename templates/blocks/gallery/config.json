@@ -15,6 +15,6 @@
         "gallery",
         "display_overlay",
         "isDownloadable",
-        "see_more"
+        { "name": "see_more", "trad": false }
     ]
 }

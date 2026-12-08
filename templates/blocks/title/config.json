@@ -13,6 +13,6 @@
         "separator"
     ],
     "option_fields" : [
-        "css_classes"
+        { "name": "css_classes", "trad": false }
     ]
 }

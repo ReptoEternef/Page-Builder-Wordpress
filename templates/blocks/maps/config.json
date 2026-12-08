@@ -5,9 +5,9 @@
         "custom_css",
         "layout",
         "full-width",
-        "address",
-        "width",
-        "height"
+        { "name": "address", "trad": false },
+        { "name": "width", "trad": false },
+        { "name": "height", "trad": false }
     ],
     "layouts" : [
         "default",

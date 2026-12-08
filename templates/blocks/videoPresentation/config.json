@@ -4,7 +4,8 @@
     "fields" : [
         "custom_css",
         "layout",
-        "urls"
+        "urls",
+        { "name": "video_link", "trad": false }
     ],
     "layouts" : [
         "default",

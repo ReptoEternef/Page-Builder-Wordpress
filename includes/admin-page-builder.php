@@ -49,6 +49,9 @@ function render_admin_UI($post) {
         'blocksLibrary' => $blocks_library,
         'obwp_options' => $obwp_options,
         'user_role' => $role,
+        // Droits du builder (Options du thème > Droits). wp_localize_script envoie "1" ou "".
+        'can_manage_blocks' => current_user_can('obwp_manage_blocks'),
+        'can_advanced_options' => current_user_can('obwp_advanced_options'),
     ]);
 
     // RENDER ADMIN

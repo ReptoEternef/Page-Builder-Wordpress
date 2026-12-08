@@ -341,6 +341,11 @@ function obwp_get_admin_tabs() {
             'capability' => 'manage_options',
             'file'       => get_template_directory() . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'admin-tab-contact.php',
         ],
+        'roles' => [
+            'label'      => 'Droits',
+            'capability' => 'manage_options',
+            'file'       => get_template_directory() . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'admin-tab-roles.php',
+        ],
     ];
 
     $tabs = apply_filters('obwp_admin_tabs', $tabs);
@@ -352,6 +357,19 @@ function obwp_get_admin_tabs() {
 
 add_action('admin_init', function() {
     register_setting('obwp_options_group', 'obwp_options');
+
+    // Onglet Droits : rôles qui reçoivent chaque capacité du page builder
+    register_setting('obwp_roles_group', 'obwp_roles', [
+        'sanitize_callback' => function($input) {
+            $valid_roles = array_keys(wp_roles()->get_names());
+            $clean = [];
+            foreach (array_keys(obwp_get_builder_caps()) as $cap) {
+                $roles = (array) ($input[$cap] ?? []);
+                $clean[$cap] = array_values(array_intersect(array_map('sanitize_key', $roles), $valid_roles));
+            }
+            return $clean;
+        },
+    ]);
 
     // Onglet Contact : adresses qui reçoivent les messages de contact
     register_setting('obwp_contact_group', 'obwp_contact', [
@@ -670,17 +688,138 @@ function add_field_btn($type, $name, $placeholder, $text, $trad) {
 //=============================================================================================================================================================
 
 // ================================
+//      DROITS DU PAGE BUILDER
+// ================================
+/**
+ * Capacités OBWP, attribuées par rôle dans Options du thème > Droits (option `obwp_roles`).
+ * Les administrateurs (manage_options) les ont toujours. Rien n'est écrit dans les rôles en base :
+ * les capacités sont ajoutées à la volée (filtre user_has_cap), donc changer de thème ne laisse aucune trace.
+ */
+function obwp_get_builder_caps() {
+    return [
+        'obwp_manage_blocks'    => 'Ajouter, insérer, dupliquer, déplacer et supprimer des blocs',
+        'obwp_advanced_options' => 'Options avancées des blocs (CSS personnalisé, classes CSS)',
+    ];
+}
+
+// Rôles qui reçoivent chaque capacité. Par défaut (onglet jamais enregistré) : l'éditeur gère les blocs
+// (il pouvait déjà en ajouter avant), les options avancées restent aux administrateurs.
+function obwp_get_roles_caps() {
+    $saved = get_option('obwp_roles', null);
+    if (!is_array($saved)) {
+        return ['obwp_manage_blocks' => ['editor'], 'obwp_advanced_options' => []];
+    }
+    return $saved;
+}
+
+add_filter('user_has_cap', function($allcaps, $caps, $args, $user) {
+    $builder_caps = array_keys(obwp_get_builder_caps());
+    if (!array_intersect($caps, $builder_caps)) {
+        return $allcaps; // aucune capacité OBWP demandée
+    }
+
+    if (!empty($allcaps['manage_options'])) {
+        foreach ($builder_caps as $cap) {
+            $allcaps[$cap] = true;
+        }
+        return $allcaps;
+    }
+
+    $roles_caps = obwp_get_roles_caps();
+    foreach ($builder_caps as $cap) {
+        if (array_intersect((array) $user->roles, (array) ($roles_caps[$cap] ?? []))) {
+            $allcaps[$cap] = true;
+        }
+    }
+    return $allcaps;
+}, 10, 4);
+
+// Champs réservés à obwp_advanced_options (ceux des blocs .obwp-advanced-options des admin.php)
+function obwp_get_advanced_fields() {
+    return apply_filters('obwp_advanced_fields', ['custom_css', 'css_classes']);
+}
+
+function obwp_index_blocks_by_id(array $blocks, array &$index = []): array {
+    foreach ($blocks as $block) {
+        if (!is_array($block)) continue;
+        if (!empty($block['id']) && is_string($block['id']) && !isset($index[$block['id']])) {
+            $index[$block['id']] = $block;
+        }
+        if (!empty($block['children']) && is_array($block['children'])) {
+            obwp_index_blocks_by_id($block['children'], $index);
+        }
+    }
+    return $index;
+}
+
+/**
+ * Applique les droits à la sauvegarde (le JS ne fait que masquer les boutons).
+ * - Sans obwp_manage_blocks : on garde l'arbre de blocs existant (types, ordre, imbrication)
+ *   et on n'y reprend que les valeurs envoyées, bloc par bloc, retrouvés par ID.
+ * - Sans obwp_advanced_options : les champs avancés gardent leur ancienne valeur.
+ */
+function obwp_enforce_builder_caps(array $new_blocks, array $old_blocks): array {
+    $can_structure = current_user_can('obwp_manage_blocks');
+    $can_advanced  = current_user_can('obwp_advanced_options');
+    if ($can_structure && $can_advanced) {
+        return $new_blocks;
+    }
+
+    $new_by_id = obwp_index_blocks_by_id($new_blocks);
+    $old_by_id = obwp_index_blocks_by_id($old_blocks);
+    $advanced_fields = obwp_get_advanced_fields();
+
+    $apply = function(array $blocks, bool $from_old) use (&$apply, $new_by_id, $old_by_id, $can_advanced, $advanced_fields) {
+        $result = [];
+        foreach ($blocks as $block) {
+            if (!is_array($block)) continue;
+            $id = (isset($block['id']) && is_string($block['id'])) ? $block['id'] : null;
+            $values = $block['values'] ?? [];
+
+            // Arbre existant : on y met le contenu modifié par l'utilisateur
+            if ($from_old && $id !== null && isset($new_by_id[$id])) {
+                $values = $new_by_id[$id]['values'] ?? $values;
+            }
+
+            if (!$can_advanced && is_array($values)) {
+                $old_values = ($id !== null && isset($old_by_id[$id]['values']) && is_array($old_by_id[$id]['values']))
+                    ? $old_by_id[$id]['values']
+                    : [];
+                foreach ($advanced_fields as $field) {
+                    if (array_key_exists($field, $old_values)) {
+                        $values[$field] = $old_values[$field];
+                    } else {
+                        unset($values[$field]);
+                    }
+                }
+            }
+
+            $block['values'] = $values;
+            $block['children'] = $apply(is_array($block['children'] ?? null) ? $block['children'] : [], $from_old);
+            $result[] = $block;
+        }
+        return $result;
+    };
+
+    return $can_structure ? $apply($new_blocks, false) : $apply($old_blocks, true);
+}
+
+// ================================
 //            SAUVEGARDE
 // ================================
 add_action('save_post', function($post_id) {
     if (defined('DOING_AUTOSAVE') && DOING_AUTOSAVE) return;
+    // Révision : update_post_meta() écrirait sur la page parente, avec des droits calculés sur une révision vide
+    if (wp_is_post_revision($post_id)) return;
     if (!current_user_can('edit_post', $post_id)) return;
-    
+
     if (isset($_POST['_page_blocks'])) {
         $blocks_json = wp_unslash($_POST['_page_blocks']);
         $decoded = json_decode($blocks_json, true);
-        
+
         if (json_last_error() === JSON_ERROR_NONE && is_array($decoded)) {
+            // Droits du builder (structure, options avancées) appliqués côté serveur
+            $decoded = obwp_enforce_builder_caps($decoded, obwp_get_blocks_in_page($post_id));
             // Encode proprement le JSON, en laissant json_encode gérer les guillemets et apostrophes
             $blocks_json = json_encode($decoded, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
         } else {

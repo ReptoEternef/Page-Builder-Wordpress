@@ -6,9 +6,9 @@
         "layout",
         "full-width",
         "color_context",
-        "instagram",
-        "facebook",
-        "youtube"
+        { "name": "instagram", "trad": false },
+        { "name": "facebook", "trad": false },
+        { "name": "youtube", "trad": false }
     ],
     "layouts" : [
         "default",

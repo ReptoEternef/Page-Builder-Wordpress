@@ -12,7 +12,7 @@ use Timber\Timber;
 
 require_once get_template_directory() . '/templates/blocks/Block.php';
 
-class Citation extends Block {
+class OBWP_Citation extends OBWP_Block {
 
     public function __construct()
     {   

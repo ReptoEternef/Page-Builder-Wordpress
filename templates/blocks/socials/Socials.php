@@ -12,7 +12,7 @@ use Timber\Timber;
 
 require_once get_template_directory() . '/templates/blocks/Block.php';
 
-class Socials extends Block {
+class OBWP_Socials extends OBWP_Block {
 
     public function __construct()
     {   

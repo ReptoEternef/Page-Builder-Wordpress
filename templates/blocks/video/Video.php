@@ -4,7 +4,7 @@ use Timber\Timber;
 
 require_once get_template_directory() . '/templates/blocks/Block.php';
 
-class Video extends Block {
+class OBWP_Video extends OBWP_Block {
 
     public function __construct()
     {

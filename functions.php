@@ -151,7 +151,10 @@ function obwp_dropdown($object, $option) {
 /** 
  * Easily include top and bottom template option parts of blocks, default or custom. Avoids having a different one for each blocks.
  * Enter file's name as a string, with or without php extension.
+ * function_exists : un thème enfant peut déclarer sa propre version (functions.php enfant chargé avant le parent).
+ * Pas de souci de hoisting : la fonction n'est appelée qu'au rendu des admin.php, bien après le chargement des functions.php.
  */
+if (!function_exists('include_block_options')) {
 function include_block_options(string $file_name, bool $is_on_top, bool $in_parent_theme, object $block) {
     // check if it's in parent or child theme
     $base_path = '';
@@ -180,6 +183,7 @@ function include_block_options(string $file_name, bool $is_on_top, bool $in_pare
     else {
         echo 'WARNING : File or directory does not exists > ' . $file_path;
     }
+}
 }
 
 function obwp_get_available_langs() {
@@ -559,7 +563,7 @@ add_action('wp_enqueue_scripts', function() {
 
 
 function add_field_btn($type, $name, $placeholder, $text, $trad) {
-    ?> <button class="add-field"
+    ?> <button type="button" class="add-field"
         data-field-type="<?= $type ?>"
         data-field-name="<?= $name ?>"
         data-field-placeholder="<?= $placeholder ?>"

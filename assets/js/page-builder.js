@@ -213,7 +213,7 @@ class Block {
         if (this.type !== 'root') {
             this.html = blocksLibrary[this.type].html;
             this.fields = blocksLibrary[this.type].fields;
-            this.option_fields = blocksLibrary[this.type].option_fields;
+            this.option_fields = blocksLibrary[this.type].option_fields ?? [];
             this.options = blocksLibrary[this.type].options;
             this.displayName = blocksLibrary[this.type].display_name;
             this.wys = [];
@@ -222,6 +222,7 @@ class Block {
             // Block racine → aucune info liée à blocksLibrary
             this.html = null;
             this.fields = [];
+            this.option_fields = [];
             this.displayName = 'ROOT';
         }
 
@@ -262,21 +263,16 @@ class Block {
         this[fieldType] = fieldsFromDOM;
     }
 
-    setFieldsTrad(fieldType, field, value) {
-        if (!Object.keys(this[fieldType]).includes(field)) {
-            return;
-        }
+    // Champs dynamiques (add-field, ex. video_link_0) : absents de fields/option_fields, gérés via staticFields
+    setFieldsTrad(field, value) {
         // Check if field needs to be translated or not
         // first checks if it runs in the old or new way (old way being a simple array)
-        const fieldEl = this[fieldType][field]
-            ? this[fieldType][field]
-            : undefined;
+        const fieldEl = this.fields[field] || this.option_fields[field] || undefined;
         const fieldTrad = fieldEl && fieldEl.dataset.fieldTrad
             ? fieldEl.dataset.fieldTrad
             : undefined;
         
         const isStatic = fieldTrad === "notrad" || staticFields.includes(field);
-        console.log(fieldTrad);
         // on met à jour la valeur dans le bloc correspondant
         if (!isStatic) {
             const selectedLang = langSelector.value;
@@ -314,8 +310,7 @@ class Block {
                 });
             }
 
-            this.setFieldsTrad('fields', field, value);
-            this.setFieldsTrad('option_fields', field, value);
+            this.setFieldsTrad(field, value);
 
 
             const JSON = exportPageJSON();
@@ -503,15 +498,13 @@ langSelector.addEventListener('change', () => {
         // Mettre à jour aussi les dynamic fields
         for (const baseName in block.addFieldBtns) {
             const fieldData = block.addFieldBtns[baseName];
+            const fieldTrad = fieldData.btn.dataset.fieldTrad;
             fieldData.fields.forEach(input => {
                 const fullName = input.name;
-                const isTrad = fieldTrad
-                    ? fieldTrad === 'notrad'
-                    : !staticFields.includes(fullName);
-                console.log(isTrad);
+                const isTrad = fieldTrad !== 'notrad' && !staticFields.includes(fullName);
                 
-                if (isTrad && block.values[fullName]) {
-                    input.value = block.values[fullName][selectedLang] ?? '';
+                if (isTrad) {
+                    input.value = block.values[fullName]?.[selectedLang] ?? '';
                 }
             });
         }
@@ -545,7 +538,7 @@ function addBlock(parentBlockArray, blockType, index = null) {
     block.setFieldsElements('fields');
     block.setFieldsElements('option_fields');
     initTinyFor(block.DOM);
-    //addFieldBtn(block);
+    addFieldBtn(block);
 
     debugBtn.addEventListener('click', () => {
         console.log(block);
@@ -958,13 +951,17 @@ function addFieldBtn(blockInstance) {
             }
         });
         
-        // Gérer l'ajout de nouveaux champs
+        // Gérer l'ajout de nouveaux champs (une seule fois par bouton)
+        if (btn.dataset.listenerAdded) return;
+        btn.dataset.listenerAdded = 'true';
+
         btn.addEventListener('click', (e) => {
             e.preventDefault();
             
-            // Trouver le prochain index disponible
+            // Trouver le prochain index disponible (après le plus grand, au cas où un champ a été supprimé)
             const fields = blockInstance.addFieldBtns[fieldBaseName].fields;
-            const nextIndex = fields.length;
+            const usedIndexes = fields.map(el => parseInt(el.name.match(/_(\d+)$/)[1]));
+            const nextIndex = usedIndexes.length ? Math.max(...usedIndexes) + 1 : 0;
             
             createFieldElement(btn, fieldBaseName, nextIndex, blockInstance, parentDOM, fieldTrad);
             

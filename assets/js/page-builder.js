@@ -634,10 +634,43 @@ function obwpRenderBlockTitle(block) {
     }
 }
 
-// Renommage sur place : Entrée ou clic ailleurs = valider, Échap = annuler, vide = nom du type
+// Applique un nouveau nom (vide = nom du type) : en-tête, sommaire et JSON
+function obwpSetBlockLabel(block, value) {
+    const previous = block.label;
+    block.label = String(value).trim().slice(0, 80);
+    obwpRenderBlockTitle(block);
+    if (block.label !== previous) {
+        const JSON = exportPageJSON(); // rafraîchit aussi le sommaire
+        refreshSideJSON(JSON);
+    }
+}
+
+// Champ de renommage : Entrée ou clic ailleurs = valider, Échap = annuler
+function obwpBindRenameInput(input, onDone) {
+    let done = false;
+    const finish = (save) => {
+        if (done) return;
+        done = true;
+        onDone(save, input.value);
+    };
+    input.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && !e.altKey) {
+            e.preventDefault(); // pas d'envoi du formulaire de la page
+            finish(true);
+        } else if (e.key === 'Escape') {
+            e.preventDefault();
+            e.stopPropagation();
+            finish(false);
+        }
+    });
+    input.addEventListener('blur', () => finish(true));
+    input.addEventListener('click', (e) => e.stopPropagation()); // pas de repli de l'en-tête
+}
+
+// Renommage sur place dans l'en-tête du bloc
 function obwpStartRename(block) {
     const title = obwpBlockTitleEl(block);
-    if (!title || !canManageBlocks || title.querySelector('input')) return;
+    if (!title || title.querySelector('input')) return;
 
     // Nom du type gardé avant de vider le titre (rétabli si on efface le nom personnalisé)
     if (!title.dataset.defaultName) title.dataset.defaultName = title.textContent.trim();
@@ -654,30 +687,31 @@ function obwpStartRename(block) {
     input.focus();
     input.select();
 
-    let done = false;
-    const finish = (save) => {
-        if (done) return;
-        done = true;
-        const previous = block.label;
-        if (save) block.label = input.value.trim().slice(0, 80);
-        obwpRenderBlockTitle(block);
-        if (block.label !== previous) {
-            const JSON = exportPageJSON();
-            refreshSideJSON(JSON);
-        }
-    };
-    input.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' && !e.altKey) {
-            e.preventDefault(); // pas d'envoi du formulaire de la page
-            finish(true);
-        } else if (e.key === 'Escape') {
-            e.preventDefault();
-            e.stopPropagation();
-            finish(false);
-        }
+    obwpBindRenameInput(input, (save, value) => {
+        if (save) obwpSetBlockLabel(block, value);
+        else obwpRenderBlockTitle(block);
     });
-    input.addEventListener('blur', () => finish(true));
-    input.addEventListener('click', (e) => e.stopPropagation()); // pas de repli de l'en-tête
+}
+
+// Renommage depuis le sommaire : la ligne laisse place à un champ, le temps de la saisie
+function obwpStartOutlineRename(block, row) {
+    if (row.querySelector('.obwp-outline-rename-input')) return;
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.className = 'obwp-outline-rename-input';
+    input.maxLength = 80;
+    input.value = block.label || '';
+    input.placeholder = block.displayName;
+    input.setAttribute('aria-label', 'Nom du bloc');
+    row.classList.add('obwp-outline-renaming');
+    row.insertBefore(input, row.querySelector(':scope > .obwp-outline-list'));
+    input.focus();
+    input.select();
+    obwpBindRenameInput(input, (save, value) => {
+        input.remove();
+        row.classList.remove('obwp-outline-renaming');
+        if (save) obwpSetBlockLabel(block, value);
+    });
 }
 
 // Aperçu d'un bloc : le premier champ traduisible non vide (titres, textes), dans l'ordre du config.json.
@@ -725,7 +759,8 @@ function refreshOutline() {
         if (!summaryEl) {
             summaryEl = document.createElement('span');
             summaryEl.className = 'obwp-block-summary';
-            const title = header.querySelector(':scope > .obwp-block-type') || header.querySelector(':scope > .obwp-block-title');
+            // Après le crayon (et le type) : le crayon reste collé au nom
+            const title = header.querySelector(':scope > .obwp-rename-btn') || header.querySelector(':scope > .obwp-block-type') || header.querySelector(':scope > .obwp-block-title');
             if (title) title.after(summaryEl);
             else header.prepend(summaryEl);
         }
@@ -735,8 +770,8 @@ function refreshOutline() {
     // 2. Arbre du sommaire (pas pendant un glisser dans le sommaire : l'élément attrapé disparaîtrait)
     const outlineRoot = document.getElementById('obwp-outline');
     if (!outlineRoot) return;
-    if (obwpDrag && obwpDrag.mode === 'outline') {
-        scheduleOutlineRefresh();
+    if ((obwpDrag && obwpDrag.mode === 'outline') || outlineRoot.querySelector('.obwp-outline-rename-input')) {
+        scheduleOutlineRefresh(); // ni pendant un glisser ni pendant un renommage dans le sommaire
         return;
     }
 
@@ -806,6 +841,19 @@ function buildOutlineList(blocks) {
             });
         }
         item.appendChild(btn);
+
+        // Renommer depuis le sommaire (ouvert à tous, pour que chacun s'y retrouve)
+        if (!block.unknown) {
+            btn.classList.add('obwp-outline-renamable');
+            const renameBtn = document.createElement('button');
+            renameBtn.type = 'button';
+            renameBtn.className = 'obwp-outline-rename-btn';
+            renameBtn.title = 'Renommer ce bloc';
+            renameBtn.setAttribute('aria-label', 'Renommer ce bloc');
+            renameBtn.innerHTML = '<span class="dashicons dashicons-edit"></span>';
+            renameBtn.addEventListener('click', () => obwpStartOutlineRename(block, item));
+            item.appendChild(renameBtn);
+        }
 
         if (!block.unknown && block.children && block.children.length) {
             item.appendChild(buildOutlineList(block.children));
@@ -1828,9 +1876,9 @@ function renderBlock(blockInstance) {
         icon.className = 'dashicons dashicons-' + String(iconName).replace(/[^a-z0-9-]/gi, '') + ' obwp-block-icon';
         header.prepend(icon);
 
-        // Renommer (droit « Structure des blocs ») : crayon au survol de l'en-tête
+        // Renommer (ouvert à tous) : crayon au survol de l'en-tête
         const title = header.querySelector(':scope > .obwp-block-title');
-        if (title && canManageBlocks && !blockInstance.unknown) {
+        if (title && !blockInstance.unknown) {
             const renameBtn = document.createElement('button');
             renameBtn.type = 'button';
             renameBtn.className = 'obwp-rename-btn';
@@ -1842,11 +1890,6 @@ function renderBlock(blockInstance) {
                 obwpStartRename(blockInstance);
             });
             title.after(renameBtn);
-            // Double-clic sur le nom : renommer aussi
-            title.addEventListener('dblclick', (e) => {
-                e.stopPropagation();
-                obwpStartRename(blockInstance);
-            });
         }
     }
 

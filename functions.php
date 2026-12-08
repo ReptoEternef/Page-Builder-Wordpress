@@ -854,9 +854,13 @@ function obwp_enforce_builder_caps(array $new_blocks, array $old_blocks): array 
             $id = (isset($block['id']) && is_string($block['id'])) ? $block['id'] : null;
             $values = $block['values'] ?? [];
 
-            // Arbre existant : on y met le contenu modifié par l'utilisateur
+            // Arbre existant : on y met le contenu modifié par l'utilisateur, et le nom du bloc (renommage ouvert à tous)
             if ($from_old && $id !== null && isset($new_by_id[$id])) {
                 $values = $new_by_id[$id]['values'] ?? $values;
+                unset($block['label']);
+                if (isset($new_by_id[$id]['label']) && is_string($new_by_id[$id]['label']) && $new_by_id[$id]['label'] !== '') {
+                    $block['label'] = mb_substr($new_by_id[$id]['label'], 0, 80);
+                }
             }
 
             $old_values = ($id !== null && isset($old_by_id[$id]['values']) && is_array($old_by_id[$id]['values']))

@@ -1013,6 +1013,7 @@ html.obwp-dark #_page_blocks .obwp-block-summary {
     border-left: 1px solid #dcdcde;
 }
 .obwp-outline-list li {
+    position: relative; /* crayon de renommage */
     margin: 0;
 }
 
@@ -1059,6 +1060,46 @@ html.obwp-dark #_page_blocks .obwp-block-summary {
 }
 .obwp-outline-summary:empty {
     display: none;
+}
+.obwp-outline-item.obwp-outline-renamable {
+    padding-right: 26px;
+}
+.obwp-outline-rename-btn {
+    position: absolute;
+    top: 5px;
+    right: 4px;
+    display: inline-flex;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: #8c8f94;
+    cursor: pointer;
+    opacity: 0;
+    transition: opacity 0.15s ease;
+}
+.obwp-outline-item:hover + .obwp-outline-rename-btn,
+.obwp-outline-rename-btn:hover,
+.obwp-outline-rename-btn:focus-visible {
+    opacity: 1;
+}
+.obwp-outline-rename-btn:hover {
+    color: #2271b1;
+}
+.obwp-outline-rename-btn .dashicons {
+    width: 16px;
+    height: 16px;
+    font-size: 16px;
+}
+.obwp-outline-renaming > .obwp-outline-item,
+.obwp-outline-renaming > .obwp-outline-rename-btn {
+    display: none;
+}
+.obwp-outline-rename-input {
+    width: 100%;
+    margin: 2px 0;
+    padding: 2px 6px;
+    font-size: 13px;
+    font-weight: 600;
 }
 .obwp-outline-empty {
     margin: 0 6px;

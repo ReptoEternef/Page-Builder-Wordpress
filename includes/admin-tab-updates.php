@@ -53,7 +53,7 @@ $force_url  = wp_nonce_url(
         <td>
             <?php if ($update) : ?>
                 <strong><?= esc_html($update->version) ?></strong>
-                — <a href="<?= esc_url(admin_url('themes.php')) ?>">voir dans Apparence &gt; Thèmes</a>
+                — <a href="<?= esc_url(admin_url('update-core.php')) ?>">voir dans Tableau de bord &gt; Mises à jour</a>
             <?php else : ?>
                 Aucune, le thème est à jour.
             <?php endif; ?>

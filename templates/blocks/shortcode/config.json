@@ -4,6 +4,7 @@
     "category" : "advanced",
     "description" : "Insère un shortcode (par exemple le formulaire d'un plugin)",
     "icon" : "shortcode",
+    "technique" : true,
     "fields" : [
         "custom_css",
         "layout",

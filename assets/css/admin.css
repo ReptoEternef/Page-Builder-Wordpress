@@ -652,6 +652,11 @@
 
 /* Sous le bloc : seulement après le dernier de la liste (ailleurs, la zone du bloc suivant suffit) */
 .block-item:not(:last-child) > .obwp-inserter-after { display: none; }
+/* … ou après le dernier bloc visible, quand la liste finit par des blocs techniques cachés */
+.block-item:not(:last-child):not(:has(~ .block-item:not(.obwp-hidden-block))) > .obwp-inserter-after { display: flex; }
+
+/* Bloc technique sans le droit « Blocs techniques » : gardé dans la page mais invisible */
+.block-item.obwp-hidden-block { display: none !important; }
 
 .obwp-inserter::before {
     content: '';

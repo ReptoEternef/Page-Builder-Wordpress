@@ -265,6 +265,12 @@ function duplicateBlock(blockInstance) {
     }
 
     const raw = structuredClone(serializeBlock(blockInstance));
+    // Blocs techniques cachés : pas copiés (le serveur refuse d'en ajouter sans le droit)
+    const dropHidden = node => {
+        node.children = (node.children || []).filter(child => !obwpIsHiddenBlock(child));
+        node.children.forEach(dropHidden);
+    };
+    dropHidden(raw);
     if (raw.label) raw.label = (raw.label + ' (copie)').slice(0, 80);
     const index = blockInstance.parent.children.indexOf(blockInstance) + 1;
     const copy = initBlocks(raw, blockInstance.parent, index, true);
@@ -555,10 +561,13 @@ class Block {
 
         const siblings = parent.children;
         const index = siblings.indexOf(this);
-        if (index <= 0) return; // déjà en haut
+        // Bloc visible précédent (on saute les blocs techniques cachés)
+        let target = index - 1;
+        while (target >= 0 && obwpIsHiddenBlock(siblings[target])) target--;
+        if (target < 0) return; // déjà en haut
 
         // obwpMoveBlock recharge les éditeurs TinyMCE déplacés (un iframe déplacé dans le DOM se vide)
-        obwpMoveBlock(this, parent, index - 1);
+        obwpMoveBlock(this, parent, target);
     }
 
 
@@ -568,10 +577,13 @@ class Block {
         
         const siblings = parent.children;
         const index = siblings.indexOf(this);
-        if (index >= siblings.length - 1) return; // déjà en bas
+        // Bloc visible suivant (on saute les blocs techniques cachés)
+        let next = index + 1;
+        while (next < siblings.length && obwpIsHiddenBlock(siblings[next])) next++;
+        if (next >= siblings.length) return; // déjà en bas
 
-        // index + 2 : position « après le bloc suivant », comptée avant de retirer ce bloc
-        obwpMoveBlock(this, parent, index + 2);
+        // next + 1 : position « après le bloc suivant », comptée avant de retirer ce bloc
+        obwpMoveBlock(this, parent, next + 1);
     }
 
     delete() {
@@ -603,6 +615,12 @@ function scheduleOutlineRefresh() {
 function obwpStripHTML(html) {
     // DOMParser : texte brut sans exécuter de script ni charger d'image
     return new DOMParser().parseFromString(String(html), 'text/html').body.textContent || '';
+}
+
+// Bloc technique (config.json "technique": true) sans le droit « Blocs techniques » : gardé dans la page
+// (et dans le JSON, à sa place), mais caché dans l'éditeur, le sommaire et le sélecteur
+function obwpIsHiddenBlock(block) {
+    return !canTechnicalBlocks && !!(block && blocksLibrary[block.type]?.technique);
 }
 
 // ---- Nom d'un bloc : nom personnalisé (renommage) sinon nom du type ----
@@ -743,7 +761,7 @@ function obwpBlockSummary(block) {
         }
     }
 
-    const count = (block.children || []).length;
+    const count = (block.children || []).filter(child => !obwpIsHiddenBlock(child)).length;
     return count ? count + (count > 1 ? ' blocs' : ' bloc') : '';
 }
 
@@ -776,7 +794,7 @@ function refreshOutline() {
     }
 
     outlineRoot.textContent = '';
-    if (!pageRoot.children.length) {
+    if (!pageRoot.children.some(block => !obwpIsHiddenBlock(block))) {
         const empty = document.createElement('p');
         empty.className = 'obwp-outline-empty';
         empty.textContent = 'Aucun bloc pour l\'instant.';
@@ -790,7 +808,7 @@ function buildOutlineList(blocks) {
     const list = document.createElement('ul');
     list.className = 'obwp-outline-list';
 
-    blocks.forEach(block => {
+    blocks.filter(block => !obwpIsHiddenBlock(block)).forEach(block => {
         const item = document.createElement('li');
 
         const btn = document.createElement('button');
@@ -1024,7 +1042,7 @@ function obwpDragFrame() {
 }
 
 // Position parmi les enfants d'un parent : nombre d'enfants dont le milieu est au-dessus du pointeur
-function obwpTargetInParent(parent, y, rectOf = child => child.DOM && child.DOM.getBoundingClientRect()) {
+function obwpTargetInParent(parent, y, rectOf = child => child.DOM && !obwpIsHiddenBlock(child) && child.DOM.getBoundingClientRect()) {
     let index = 0;
     parent.children.forEach((child, i) => {
         const rect = rectOf(child);
@@ -1380,6 +1398,7 @@ let userRole;
 // Droits (capacités obwp_manage_blocks / obwp_advanced_options, réglées dans Options du thème > Droits)
 let canManageBlocks = false;
 let canAdvancedOptions = false;
+let canTechnicalBlocks = false;
 let canContainerLayout = false;
 
 const pageRoot = new Block({
@@ -1485,7 +1504,7 @@ function initSaveHint() {
 
 // ---- Barre d'outils : Tout replier / déplier, pastilles de langue, point « Non enregistré » ----
 function obwpAllBlockAdmins() {
-    return Array.from(document.querySelectorAll('#_page_blocks .block-item > .obwp-block-admin'));
+    return Array.from(document.querySelectorAll('#_page_blocks .block-item:not(.obwp-hidden-block) > .obwp-block-admin'));
 }
 
 function obwpUpdateCollapseAllBtn() {
@@ -1568,6 +1587,7 @@ function initPageBuilder() {
     userRole = php.user_role;
     canManageBlocks = !!php.can_manage_blocks;
     canAdvancedOptions = !!php.can_advanced_options;
+    canTechnicalBlocks = !!php.can_technical_blocks;
     canContainerLayout = !!php.can_container_layout;
 
     // L'ancienne liste déroulante est remplacée par le sélecteur de blocs (openBlockPicker)
@@ -1719,7 +1739,7 @@ function openBlockPicker(onPick, targetName = '') {
     // Regroupement par catégorie ; un bloc sans catégorie connue (ex. bloc d'un thème enfant) va dans « Autres »
     const groups = OBWP_BLOCK_CATEGORIES.map(category => ({ ...category, blocks: [] }));
     const others = { key: 'other', label: 'Autres', blocks: [] };
-    Object.values(blocksLibrary).forEach(block => {
+    Object.values(blocksLibrary).filter(block => canTechnicalBlocks || !block.technique).forEach(block => {
         (groups.find(group => group.key === block.category) || others).blocks.push(block);
     });
 
@@ -1874,6 +1894,7 @@ function renderBlock(blockInstance) {
     }
 
     blockInstance.DOM = singleBlockContainer;
+    if (obwpIsHiddenBlock(blockInstance)) singleBlockContainer.classList.add('obwp-hidden-block');
 
     // Icône du bloc (config.json) devant son nom, comme dans le sélecteur et le sommaire
     const header = singleBlockContainer.querySelector(':scope > .obwp-block-admin > .obwp-block-header');

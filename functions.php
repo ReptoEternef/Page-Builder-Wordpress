@@ -83,6 +83,25 @@ function obwp_set_block_picker_info($block, $block_folder, $block_name) {
             }
         }
     }
+
+    // "technique" : le premier config.json qui le précise décide (un enfant peut mettre false)
+    foreach ($configs as $config_path) {
+        if (!file_exists($config_path)) continue;
+        $config = json_decode(file_get_contents($config_path), true);
+        if (is_array($config) && array_key_exists('technique', $config)) {
+            $block->technique = (bool) $config['technique'];
+            break;
+        }
+    }
+}
+
+// Types des blocs techniques (Ancre, Espace, Shortcode…), cachés sans le droit obwp_technical_blocks
+function obwp_get_technical_block_types(): array {
+    $types = [];
+    foreach (obwp_get_library() as $type => $block) {
+        if (!empty($block->technique)) $types[] = (string) $type;
+    }
+    return $types;
 }
 
 // Dropdown to select a block to add
@@ -765,8 +784,9 @@ function add_field_btn($type, $name, $placeholder, $text, $trad) {
 function obwp_get_builder_caps() {
     return [
         'obwp_manage_blocks'    => 'Ajouter, insérer, dupliquer, déplacer et supprimer des blocs',
-        'obwp_advanced_options' => 'Options avancées des blocs (CSS personnalisé, classes CSS)',
+        'obwp_advanced_options' => 'Options avancées des blocs (CSS, classes, disposition, contexte couleur, pleine largeur)',
         'obwp_container_layout' => 'Mise en page des conteneurs (disposition, pleine largeur, texture)',
+        'obwp_technical_blocks' => 'Blocs techniques (ancre, espace, shortcode…)',
     ];
 }
 
@@ -775,9 +795,15 @@ function obwp_get_builder_caps() {
 function obwp_get_roles_caps() {
     $saved = get_option('obwp_roles', null);
     if (!is_array($saved)) {
-        return ['obwp_manage_blocks' => [], 'obwp_advanced_options' => [], 'obwp_container_layout' => []];
+        return ['obwp_manage_blocks' => [], 'obwp_advanced_options' => [], 'obwp_container_layout' => [], 'obwp_technical_blocks' => []];
     }
     return $saved;
+}
+
+// Droits inclus dans un autre (décision de Kilian) : « Structure des blocs » donne tous les autres droits
+// (sinon on déplacerait par exemple des sections sans voir les ancres qui vont avec). L'inverse n'est pas vrai.
+function obwp_get_implied_caps(): array {
+    return ['obwp_manage_blocks' => ['obwp_container_layout', 'obwp_advanced_options', 'obwp_technical_blocks']];
 }
 
 add_filter('user_has_cap', function($allcaps, $caps, $args, $user) {
@@ -798,6 +824,11 @@ add_filter('user_has_cap', function($allcaps, $caps, $args, $user) {
     $roles_caps = obwp_get_roles_caps();
     foreach ($builder_caps as $cap) {
         $allcaps[$cap] = (bool) array_intersect((array) $user->roles, (array) ($roles_caps[$cap] ?? []));
+    }
+    foreach (obwp_get_implied_caps() as $cap => $implied) {
+        if (!empty($allcaps[$cap])) {
+            foreach ($implied as $implied_cap) $allcaps[$implied_cap] = true;
+        }
     }
     return $allcaps;
 }, 10, 4);
@@ -838,7 +869,8 @@ function obwp_enforce_builder_caps(array $new_blocks, array $old_blocks): array 
     $can_structure = current_user_can('obwp_manage_blocks');
     $can_advanced  = current_user_can('obwp_advanced_options');
     $can_layout    = current_user_can('obwp_container_layout');
-    if ($can_structure && $can_advanced && $can_layout) {
+    $can_technical = current_user_can('obwp_technical_blocks');
+    if ($can_structure && $can_advanced && $can_layout && $can_technical) {
         return $new_blocks;
     }
 
@@ -846,12 +878,21 @@ function obwp_enforce_builder_caps(array $new_blocks, array $old_blocks): array 
     $old_by_id = obwp_index_blocks_by_id($old_blocks);
     $advanced_fields = obwp_get_advanced_fields();
     $layout_fields = obwp_get_layout_fields();
+    $technical_types = $can_technical ? [] : obwp_get_technical_block_types();
 
-    $apply = function(array $blocks, bool $from_old) use (&$apply, $new_by_id, $old_by_id, $can_advanced, $advanced_fields, $can_layout, $layout_fields) {
+    $apply = function(array $blocks, bool $from_old) use (&$apply, $new_by_id, $old_by_id, $can_advanced, $advanced_fields, $can_layout, $layout_fields, $technical_types) {
         $result = [];
         foreach ($blocks as $block) {
             if (!is_array($block)) continue;
             $id = (isset($block['id']) && is_string($block['id'])) ? $block['id'] : null;
+
+            // Bloc technique sans le droit : il reste tel qu'enregistré (à sa place dans l'arbre), et on n'en ajoute pas
+            if ($technical_types && in_array($block['type'] ?? '', $technical_types, true)) {
+                if ($id !== null && isset($old_by_id[$id])) {
+                    $result[] = $old_by_id[$id];
+                }
+                continue;
+            }
             $values = $block['values'] ?? [];
 
             // Arbre existant : on y met le contenu modifié par l'utilisateur, et le nom du bloc (renommage ouvert à tous)

@@ -54,6 +54,7 @@ function render_admin_UI($post) {
         'can_manage_blocks' => current_user_can('obwp_manage_blocks'),
         'can_advanced_options' => current_user_can('obwp_advanced_options'),
         'can_container_layout' => current_user_can('obwp_container_layout'),
+        'can_technical_blocks' => current_user_can('obwp_technical_blocks'),
     ]);
 
     // RENDER ADMIN

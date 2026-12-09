@@ -4,6 +4,7 @@
     "category" : "layout",
     "description" : "Repère pour faire un lien vers cette partie de la page",
     "icon" : "admin-links",
+    "technique" : true,
     "fields" : [
         "no-wrapper",
         "custom_css",

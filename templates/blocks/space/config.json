@@ -4,6 +4,7 @@
     "category" : "layout",
     "description" : "Espace vide entre deux blocs",
     "icon" : "image-flip-vertical",
+    "technique" : true,
     "fields" : [
         "custom_css",
         "layout",

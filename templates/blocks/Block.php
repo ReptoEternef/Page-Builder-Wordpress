@@ -19,6 +19,8 @@ abstract class OBWP_Block {
     public string $category = '';
     public string $description = '';
     public string $icon = '';
+    // Bloc technique (config.json : "technique": true) : caché sans le droit « Blocs techniques »
+    public bool $technique = false;
 
     public function __construct(
         $type,

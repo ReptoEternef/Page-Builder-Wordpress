@@ -2639,7 +2639,8 @@ function obwpColorPicker(value) {
     native.title = 'Couleur libre';
     let current = '';
 
-    const swatches = Object.entries(palette).map(([slug, color]) => {
+    // Couleur non proposée (décochée dans Options du thème > Couleurs) : pas de pastille, mais toujours lisible
+    const swatches = Object.entries(palette).filter(([, color]) => !color.hidden).map(([slug, color]) => {
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'obwp-swatch';
@@ -2673,6 +2674,19 @@ function obwpColorPicker(value) {
     set(value);
     wrap.append(...swatches, native);
     return wrap;
+}
+
+// Palette des textes (TinyMCE) : couleurs du thème proposées (Options du thème > Couleurs), en hexa.
+// TinyMCE écrit la couleur telle quelle dans le texte. Sans couleur du thème : palette par défaut de TinyMCE.
+function obwpTinyColorMap() {
+    const palette = (php.theme_colors && typeof php.theme_colors === 'object' && !Array.isArray(php.theme_colors))
+        ? php.theme_colors : {};
+    const map = [];
+    Object.entries(palette).forEach(([slug, color]) => {
+        const hex = [color.preview, color.value].find(v => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v));
+        if (hex && !color.hidden) map.push(hex.slice(1), color.label || slug);
+    });
+    return map.length ? map : undefined;
 }
 
 function obwpGetStyleGroup(block, group, state = 'base') {
@@ -3987,15 +4001,7 @@ function initTinyFor(container) {
             forced_root_block: 'p',    // défaut pour .wysiwyg
             plugins: 'textcolor link lists',
             toolbar: 'undo redo removeformat | bold italic underline strikethrough link | alignleft aligncenter alignright alignjustify | bullist numlist forecolor',
-            textcolor_map: [
-                "EEEAE8", "light",
-                "2E3F2C", "accented",
-                "92C189", "color 2",
-                "B1D8A9", "color 2 hover",
-                "7A7A7A", "text",
-                "5b6077", "light text",
-                "1a1e31", "dark text",
-            ],
+            textcolor_map: obwpTinyColorMap(),
             textcolor_cols: 4,
             min_height: 150
         };
@@ -4007,15 +4013,7 @@ function initTinyFor(container) {
                 forced_root_block: 'h2',
                 plugins: 'textcolor link',
                 toolbar: 'undo redo removeformat | bold italic underline strikethrough link | alignleft aligncenter alignright | forecolor',
-                textcolor_map: [
-                    "EEEAE8", "light",
-                    "2E3F2C", "accented",
-                    "92C189", "color 2",
-                    "B1D8A9", "color 2 hover",
-                    "7A7A7A", "text",
-                    "5b6077", "light text",
-                    "1a1e31", "dark text",
-                ],
+                textcolor_map: obwpTinyColorMap(),
                 textcolor_cols: 4,
                 min_height: 60,
                 cleanup: true,
@@ -4029,15 +4027,7 @@ function initTinyFor(container) {
                 forced_root_block: 'h3',
                 plugins: 'textcolor link',
                 toolbar: 'undo redo removeformat | bold italic underline strikethrough link | alignleft aligncenter alignright | forecolor',
-                textcolor_map: [
-                    "EEEAE8", "light",
-                    "2E3F2C", "accented",
-                    "92C189", "color 2",
-                    "B1D8A9", "color 2 hover",
-                    "7A7A7A", "text",
-                    "5b6077", "light text",
-                    "1a1e31", "dark text",
-                ],
+                textcolor_map: obwpTinyColorMap(),
                 textcolor_cols: 4,
                 min_height: 60
             };

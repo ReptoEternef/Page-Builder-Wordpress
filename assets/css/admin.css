@@ -1594,6 +1594,7 @@ html.obwp-dark body.toplevel_page_obwp-theme-options .wrap strong {
 }
 html.obwp-dark body.toplevel_page_obwp-theme-options .wrap .description,
 html.obwp-dark body.toplevel_page_obwp-theme-options .wrap .obwp-roles-desc,
+html.obwp-dark body.toplevel_page_obwp-theme-options .wrap .obwp-colors-desc,
 html.obwp-dark body.toplevel_page_obwp-theme-options #wpfooter,
 html.obwp-dark body.toplevel_page_obwp-theme-options #wpfooter a {
     color: var(--obwp-muted);

@@ -16,6 +16,8 @@
 // Onglet Style des blocs : écarts déclarés dans config.json, nettoyage de values.style, CSS généré
 // (chargé avant la bibliothèque de blocs, qui lit les "gaps")
 require_once get_template_directory() . '/includes/block-style.php';
+// Couleurs du thème (Options du thème > Couleurs) : :root du CSS enfant + ajustements, filtre obwp_theme_colors
+require_once get_template_directory() . '/includes/theme-colors.php';
 // Modèles de blocs (Ajouter un bloc > Mes modèles) : stockage et actions AJAX
 require_once get_template_directory() . '/includes/block-templates.php';
 
@@ -434,6 +436,11 @@ function obwp_get_admin_tabs() {
             'label'      => 'Droits',
             'capability' => 'manage_options',
             'file'       => get_template_directory() . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'admin-tab-roles.php',
+        ],
+        'colors' => [
+            'label'      => 'Couleurs',
+            'capability' => 'manage_options',
+            'file'       => get_template_directory() . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'admin-tab-colors.php',
         ],
     ];
 

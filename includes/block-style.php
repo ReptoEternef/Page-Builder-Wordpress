@@ -121,12 +121,13 @@ function obwp_border_styles(): array {
 }
 
 /**
- * Couleurs du thème proposées dans les réglages de couleur (vide par défaut : seul le sélecteur libre est affiché).
- * Un thème enfant les déclare avec le filtre obwp_theme_colors :
- *   add_filter('obwp_theme_colors', fn() => [
+ * Couleurs du thème proposées dans les réglages de couleur. Remplies par l'onglet Options du thème > Couleurs
+ * (includes/theme-colors.php : :root du CSS enfant + ajustements). Un thème enfant peut en ajouter avec le filtre obwp_theme_colors :
+ *   add_filter('obwp_theme_colors', fn($colors) => $colors + [
  *       'primary' => ['label' => 'Principale', 'value' => 'var(--primary)', 'preview' => '#1d3557'],
  *       'accent'  => ['label' => 'Accent', 'value' => '#e4572e'],
  *   ]);
+ * 'hidden' => true : couleur non proposée dans les sélecteurs, mais toujours résolue pour les blocs qui l'utilisent.
  * Le JSON garde "@primary" : changer la couleur dans le thème met à jour tous les blocs qui l'utilisent.
  */
 function obwp_get_theme_colors(): array {
@@ -138,6 +139,7 @@ function obwp_get_theme_colors(): array {
         $out[$slug] = ['label' => is_string($color['label'] ?? null) ? $color['label'] : $slug, 'value' => $value];
         // Aperçu dans l'admin, où les variables CSS du thème n'existent pas
         if ($preview = obwp_bg_hex($color['preview'] ?? '')) $out[$slug]['preview'] = $preview;
+        if (!empty($color['hidden'])) $out[$slug]['hidden'] = true;
     }
     return $out;
 }

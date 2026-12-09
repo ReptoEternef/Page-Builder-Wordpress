@@ -60,6 +60,15 @@ function obwp_get_breakpoints(): array {
     return obwp_sanitize_breakpoints(apply_filters('obwp_breakpoints', $list));
 }
 
+// Largeur (px) sous laquelle les conteneurs horizontaux passent en colonne : celle du palier « tablet »
+// (identifiant fixe : le renommer garde le lien), 1050 px s'il a été supprimé.
+function obwp_column_breakpoint(): int {
+    foreach (obwp_get_breakpoints() as $bp) {
+        if ($bp['slug'] === 'tablet') return $bp['max'];
+    }
+    return 1050;
+}
+
 add_action('admin_init', function () {
     register_setting('obwp_breakpoints_group', 'obwp_breakpoints', [
         'sanitize_callback' => function ($input) {

@@ -100,11 +100,7 @@ html {
     margin: auto;
 }
 
-@media (max-width: 1050px) {
-    .container--horizontal {
-        flex-direction: column;
-    }
-}
+/* Passage en colonne sous le palier Tablette (Options du thème > Breakpoints) : généré dans functions.php (obwp_column_breakpoint()) */
 
 
 /* ------- READY TO USE CLASSES ------- */

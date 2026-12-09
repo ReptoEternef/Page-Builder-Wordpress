@@ -569,6 +569,8 @@ add_action('wp_enqueue_scripts', function() {
         [],
         filemtime(get_template_directory() . '/assets/css/style.css')
     );
+    // Conteneurs horizontaux en colonne sous le palier Tablette (1050 px s'il a été supprimé), juste après style.css
+    wp_add_inline_style('main-style', '@media (max-width:' . obwp_column_breakpoint() . 'px){.container--horizontal{flex-direction:column}}');
 
     $main_script = load_child_then_parent('main.js', 'main-js');
     load_child_then_parent('animations.js', 'animations-js');

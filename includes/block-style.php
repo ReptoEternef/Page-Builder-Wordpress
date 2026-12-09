@@ -794,21 +794,22 @@ function obwp_container_align_css(array $block): string {
             $children = ['margin-top:0', 'margin-bottom:0'];
             if (isset($base['h'])) array_push($children, 'margin-left:0', 'margin-right:0', 'flex:0 1 auto');
             $css .= $root . '>:where(.block, .container){' . implode(';', $children) . "}\n";
-            // Sous 1050 px, les blocs passent en colonne (style.css) : les axes s'inversent
-            $css .= '@media (max-width:1050px){' . $root . '{' . implode(';', $rules($base, false)) . "}}\n";
+            // Sous le palier Tablette, les blocs passent en colonne (obwp_column_breakpoint()) : les axes s'inversent
+            $css .= '@media (max-width:' . obwp_column_breakpoint() . 'px){' . $root . '{' . implode(';', $rules($base, false)) . "}}\n";
         }
     }
 
     // Paliers d'écran, du plus large au plus étroit : alignement et sens hérités de l'écran au-dessus
     $current = $base;
     $dir = null; // sens choisi sur un palier plus large
+    $column_max = obwp_column_breakpoint();
     foreach (obwp_get_breakpoints() as $bp) {
         $state = $align['bp'][$bp['slug']] ?? [];
         $current = array_merge($current, array_intersect_key($state, ['h' => 1, 'v' => 1]));
         if (isset($state['dir'])) $dir = $state['dir'];
         if (!$state) continue;
-        // Sens à cet écran : choisi, sinon celui du thème (horizontal passe en colonne sous 1050 px)
-        $in_row = $dir ? $dir === 'row' : ($row && $bp['max'] > 1050);
+        // Sens à cet écran : choisi, sinon celui du thème (horizontal passe en colonne sous le palier Tablette)
+        $in_row = $dir ? $dir === 'row' : ($row && $bp['max'] > $column_max);
         $declarations = $rules($current, $in_row);
         $children = [];
         if (isset($state['dir'])) {

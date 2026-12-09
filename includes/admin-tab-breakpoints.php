@@ -61,7 +61,7 @@ $filtered = has_filter('obwp_breakpoints');
             L'identifiant est fixé à la création : renommer un palier ou changer sa largeur garde les réglages des blocs.
             Supprimer un palier garde ses réglages dans les blocs sans les appliquer : ils reviennent si tu recrées un palier du même nom.
             <br>Ajoute un palier seulement quand un vrai cas le demande : chaque palier se règle bloc par bloc.
-            <br>Les conteneurs horizontaux passent en colonne sous 1050 px (CSS du thème), quel que soit le réglage ici, sauf si tu choisis « En ligne » sur un palier.
+            <br>Les conteneurs horizontaux passent en colonne sous la largeur du palier Tablette (1050 px s'il est supprimé ; le renommer garde le lien), sauf si tu choisis « En ligne » sur un palier.
         </p>
     </div>
 

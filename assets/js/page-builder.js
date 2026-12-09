@@ -47,6 +47,8 @@ function serializeBlock(block) {
         type: block.type,
         // Nom personnalisé (admin seulement, pas affiché sur le site)
         ...(block.label ? { label: block.label } : {}),
+        // Bloc masqué (bouton œil) : gardé dans la page, pas affiché sur le site (page.php)
+        ...(block.hidden ? { hidden: true } : {}),
         values: (block.values && !Array.isArray(block.values)) ? block.values : {},
         children: block.unknown
             ? (block.rawChildren ?? [])
@@ -399,6 +401,7 @@ class Block {
         this.parent = raw.parent ?? null;
         this.children = raw.children ?? [];
         this.label = ''; // nom personnalisé, posé par initBlocks() ou le renommage
+        this.hidden = false; // masqué sur le site (bouton œil), posé par initBlocks() ou obwpSetBlockHidden()
 
         // Bloc absent de la bibliothèque (ex. retiré du thème enfant) : on le garde tel quel
         // au lieu de planter, pour qu'il soit réenregistré intact (valeurs et enfants)
@@ -623,6 +626,17 @@ function obwpIsHiddenBlock(block) {
     return !canTechnicalBlocks && !!(block && blocksLibrary[block.type]?.technique);
 }
 
+// Icône du bloc (dashicon) : celle de sa disposition si le config.json en donne une ("layout_icons"), sinon "icon"
+function obwpBlockIconName(block) {
+    if (block.unknown) return 'warning';
+    const lib = blocksLibrary[block.type] || {};
+    const icons = (lib.layout_icons && !Array.isArray(lib.layout_icons)) ? lib.layout_icons : null;
+    // Disposition jamais choisie : la première de la liste (celle affichée par défaut dans le menu)
+    const layout = readFieldValue(block.values?.layout, true) || (lib.layouts || [])[0];
+    const name = (icons && layout && icons[layout]) || lib.icon || 'screenoptions';
+    return String(name).replace(/[^a-z0-9-]/gi, '');
+}
+
 // ---- Nom d'un bloc : nom personnalisé (renommage) sinon nom du type ----
 function obwpBlockName(block) {
     return block.label || block.displayName;
@@ -783,6 +797,10 @@ function refreshOutline() {
             else header.prepend(summaryEl);
         }
         summaryEl.textContent = obwpBlockSummary(block);
+
+        // Icône qui suit la disposition (vertical / horizontal)
+        const iconEl = header.querySelector(':scope > .obwp-block-icon');
+        if (iconEl) iconEl.className = 'dashicons dashicons-' + obwpBlockIconName(block) + ' obwp-block-icon';
     });
 
     // 2. Arbre du sommaire (pas pendant un glisser dans le sommaire : l'élément attrapé disparaîtrait)
@@ -815,10 +833,10 @@ function buildOutlineList(blocks) {
         btn.type = 'button';
         btn.className = 'obwp-outline-item';
         btn.dataset.blockId = block.id;
+        if (block.hidden) btn.classList.add('obwp-outline-off'); // masqué sur le site
 
         const icon = document.createElement('span');
-        const iconName = block.unknown ? 'warning' : (blocksLibrary[block.type]?.icon || 'screenoptions');
-        icon.className = 'dashicons dashicons-' + String(iconName).replace(/[^a-z0-9-]/gi, '');
+        icon.className = 'dashicons dashicons-' + obwpBlockIconName(block);
 
         const label = document.createElement('span');
         label.className = 'obwp-outline-label';
@@ -1638,8 +1656,11 @@ function initBlocks(block, parent, index = null, freshIDs = false) {
         initBlock.label = block.label.trim().slice(0, 80);
         obwpRenderBlockTitle(initBlock);
     }
+    if (block.hidden === true) {
+        obwpSetBlockHidden(initBlock, true, false);
+    }
 
-    initBlock.values = (!values || Array.isArray(values))
+    initBlock.values =(!values || Array.isArray(values))
         ? {}
         : structuredClone(values);
 
@@ -1867,6 +1888,68 @@ function addBlock(parentBlockArray, blockType, index = null, id = null) {
     return block;
 }
 
+// Bloc masqué : conservé dans le JSON (clé "hidden") mais pas affiché sur le site, atténué dans l'éditeur.
+// markChanged = false au chargement de la page (l'export final est fait par initPageBuilder)
+function obwpSetBlockHidden(block, hidden, markChanged = true) {
+    block.hidden = !!hidden;
+    if (block.DOM) {
+        block.DOM.classList.toggle('obwp-block-off', block.hidden);
+        const btn = block.DOM.querySelector(':scope > .obwp-block-admin > .obwp-block-header > .obwp-visibility-btn');
+        if (btn) {
+            const label = block.hidden ? 'Bloc masqué sur le site : cliquer pour l\'afficher' : 'Masquer ce bloc sur le site';
+            btn.title = label;
+            btn.setAttribute('aria-label', label);
+            btn.setAttribute('aria-pressed', block.hidden ? 'true' : 'false');
+            btn.innerHTML = '<span class="dashicons dashicons-' + (block.hidden ? 'hidden' : 'visibility') + '"></span>';
+        }
+    }
+    if (markChanged) {
+        const JSON = exportPageJSON();
+        refreshSideJSON(JSON);
+    }
+}
+
+// CSS personnalisé : toujours une zone de texte sur plusieurs lignes (beaucoup d'admin.php, y compris
+// dans les thèmes enfants, ont encore un input sur une ligne), repliée dans un <details> pour gagner de la place.
+// Appelé avant setFieldsElements() : c'est la zone de texte qui est retrouvée par son name.
+function obwpSetupCustomCssField(blockDOM) {
+    blockDOM.querySelectorAll('input[name="custom_css"], textarea[name="custom_css"]').forEach(field => {
+        if (field.closest('.obwp-css-toggle')) return;
+
+        let textarea = field;
+        if (field.tagName === 'INPUT') {
+            textarea = document.createElement('textarea');
+            for (const attr of field.attributes) {
+                if (attr.name !== 'type' && attr.name !== 'value') textarea.setAttribute(attr.name, attr.value);
+            }
+            field.replaceWith(textarea);
+        }
+        textarea.classList.add('obwp-css-textarea');
+        textarea.rows = 6;
+        textarea.spellcheck = false;
+        // Le placeholder sert aussi au CSS (:placeholder-shown) pour signaler un champ rempli quand il est replié
+        if (!textarea.placeholder) textarea.placeholder = 'Custom CSS';
+
+        const details = document.createElement('details');
+        details.className = 'obwp-css-toggle';
+        const summary = document.createElement('summary');
+        summary.textContent = 'CSS personnalisé';
+        textarea.before(details);
+        details.append(summary, textarea);
+
+        // Classes CSS dans le même dépliage (leur cadre .obwp-advanced-options est retiré s'il devient vide)
+        const classesField = blockDOM.querySelector('input[name="css_classes"]');
+        if (classesField && !classesField.closest('.obwp-css-toggle')) {
+            const oldWrapper = classesField.parentElement;
+            classesField.classList.add('obwp-css-classes');
+            details.appendChild(classesField);
+            if (oldWrapper && oldWrapper.classList.contains('obwp-advanced-options') && !oldWrapper.children.length) {
+                oldWrapper.remove();
+            }
+        }
+    });
+}
+
 function renderBlock(blockInstance) {
     const parentDOM = blockInstance.parent?.DOM.querySelector('.inner-' + blockInstance.parent.type)
         || blockInstance.parent?.DOM;
@@ -1877,6 +1960,7 @@ function renderBlock(blockInstance) {
 
     // Inject HTML
     singleBlockContainer.insertAdjacentHTML('beforeend', blockInstance.html);
+    obwpSetupCustomCssField(singleBlockContainer);
 
     // Options avancées masquées sans la capacité obwp_advanced_options (aussi vérifié à la sauvegarde)
     if (!canAdvancedOptions) {
@@ -1899,9 +1983,8 @@ function renderBlock(blockInstance) {
     // Icône du bloc (config.json) devant son nom, comme dans le sélecteur et le sommaire
     const header = singleBlockContainer.querySelector(':scope > .obwp-block-admin > .obwp-block-header');
     if (header) {
-        const iconName = blockInstance.unknown ? 'warning' : (blocksLibrary[blockInstance.type]?.icon || 'screenoptions');
         const icon = document.createElement('span');
-        icon.className = 'dashicons dashicons-' + String(iconName).replace(/[^a-z0-9-]/gi, '') + ' obwp-block-icon';
+        icon.className = 'dashicons dashicons-' + obwpBlockIconName(blockInstance) + ' obwp-block-icon';
         header.prepend(icon);
 
         // Renommer (ouvert à tous) : crayon au survol de l'en-tête
@@ -1918,6 +2001,22 @@ function renderBlock(blockInstance) {
                 obwpStartRename(blockInstance);
             });
             title.after(renameBtn);
+        }
+
+        // Afficher / masquer sur le site (droit de structure, comme supprimer) : œil à droite de l'en-tête
+        if (canManageBlocks && !blockInstance.unknown) {
+            const visibilityBtn = document.createElement('button');
+            visibilityBtn.type = 'button';
+            visibilityBtn.className = 'obwp-visibility-btn';
+            visibilityBtn.addEventListener('click', (e) => {
+                e.stopPropagation(); // pas de repli de l'en-tête
+                obwpSetBlockHidden(blockInstance, !blockInstance.hidden);
+            });
+            // Avant la flèche de repli si elle est déjà là
+            const toggle = header.querySelector(':scope > .obwp-accordion-toggle');
+            if (toggle) toggle.before(visibilityBtn);
+            else header.appendChild(visibilityBtn);
+            obwpSetBlockHidden(blockInstance, blockInstance.hidden, false); // icône et libellé du bouton
         }
     }
 

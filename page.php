@@ -27,6 +27,7 @@ function render_block_context($block, $availableBlocks) {
     // Rendu des enfants
     $renderedChildren = [];
     foreach ($block['children'] as $child) {
+        if (!empty($child['hidden'])) continue; // bloc masqué dans le builder (bouton œil)
         $renderedChildren[] = render_block_context($child, $availableBlocks);
     }
 
@@ -59,6 +60,7 @@ function render_block_context($block, $availableBlocks) {
 function collect_blocks_css($blocks) {
     $all_css = '';
     foreach ($blocks as $block) {
+        if (!empty($block['hidden'])) continue; // bloc masqué : ni lui ni ses enfants
         if (!empty($block['values']['custom_css'])) {
             $id = $block['id'];
             $css = str_replace('##', '#' . $id, $block['values']['custom_css']);
@@ -82,6 +84,7 @@ add_action('wp_head', function() use ($blocks) {
 
 $rendered_blocks = [];
 foreach ($blocks as $block) {
+    if (!empty($block['hidden'])) continue; // bloc masqué dans le builder (bouton œil) : gardé dans le JSON, pas affiché
     $rendered_blocks[] = render_block_context($block, $availableBlocks);
 }
 /* var_dump($rendered_blocks);

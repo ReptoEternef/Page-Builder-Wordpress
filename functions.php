@@ -82,6 +82,9 @@ function obwp_set_block_picker_info($block, $block_folder, $block_name) {
                 $block->$key = $config[$key];
             }
         }
+        if (!$block->layout_icons && !empty($config['layout_icons']) && is_array($config['layout_icons'])) {
+            $block->layout_icons = array_filter($config['layout_icons'], 'is_string');
+        }
     }
 
     // "technique" : le premier config.json qui le précise décide (un enfant peut mettre false)
@@ -426,6 +429,13 @@ function obwp_get_admin_tabs() {
 
     $tabs = apply_filters('obwp_admin_tabs', $tabs);
 
+    // Mises à jour toujours en dernier, même après les onglets ajoutés par le filtre
+    if (isset($tabs['updates'])) {
+        $updates = $tabs['updates'];
+        unset($tabs['updates']);
+        $tabs['updates'] = $updates;
+    }
+
     return array_filter($tabs, function($tab) {
         return current_user_can($tab['capability'] ?? 'manage_options');
     });
@@ -678,6 +688,7 @@ function obwp_enqueue_blocks_assets(array $blocks, array &$enqueued_vendors = []
     foreach ($blocks as $block) {
         $block_type = $block['type'] ?? null;
         if (!$block_type) continue;
+        if (!empty($block['hidden'])) continue; // bloc masqué : pas affiché, donc pas ses assets (ni ceux de ses enfants)
 
         $child_path = '';
         $child_uri  = '';
@@ -1029,7 +1040,7 @@ function obwp_blocks_to_text(array $blocks, array $library, int $depth = 0): str
     foreach ($blocks as $block) {
         $type = $block['type'] ?? '?';
         $name = isset($library[$type]) ? $library[$type]->display_name : $type;
-        $lines[] = $indent . '■ ' . (!empty($block['label']) ? $block['label'] . ' (' . $name . ')' : $name);
+        $lines[] = $indent . '■ ' . (!empty($block['label']) ? $block['label'] . ' (' . $name . ')' : $name) . (!empty($block['hidden']) ? ' [masqué]' : '');
         $flatten($block['values'] ?? [], '');
         if (!empty($block['children']) && is_array($block['children'])) {
             $lines[] = rtrim(obwp_blocks_to_text($block['children'], $library, $depth + 1));
@@ -1144,6 +1155,9 @@ function render_blocks_json_meta_box($post) {
 
 // Charger le système de mise à jour
 require_once get_template_directory() . '/includes/theme-updater.php';
+
+// Repère visuel « LOCAL » sur les sites locaux (inerte en ligne)
+require_once get_template_directory() . '/includes/local-badge.php';
 
 /* require 'plugin-update-checker/plugin-update-checker.php';
 

@@ -19,6 +19,8 @@ abstract class OBWP_Block {
     public string $category = '';
     public string $description = '';
     public string $icon = '';
+    // Icône selon la disposition (config.json : "layout_icons": { "horizontal": "columns" }), sinon $icon
+    public array $layout_icons = [];
     // Bloc technique (config.json : "technique": true) : caché sans le droit « Blocs techniques »
     public bool $technique = false;
 

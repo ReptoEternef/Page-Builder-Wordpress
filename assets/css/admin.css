@@ -2301,6 +2301,74 @@ html.obwp-dark #_page_blocks .obwp-style-control--custom_css .CodeMirror-selecte
     background: #3c434a;
 }
 
+/* Sélecteur d'écran en tête de l'onglet Style (paliers d'Options du thème > Breakpoints, obwpBuildScreenBar()) */
+.obwp-screens {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+}
+.obwp-screen-tabs button {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+}
+.obwp-screen-tabs .dashicons {
+    width: 16px;
+    height: 16px;
+    font-size: 16px;
+}
+/* Pastille : réglages propres à ce palier */
+.obwp-screen-tabs button.obwp-has-values::after {
+    content: '';
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #2271b1;
+}
+.obwp-screen-tabs button.is-active.obwp-has-values::after {
+    background: #fff;
+}
+.obwp-screen-info {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem 1rem;
+}
+.obwp-screen-info .obwp-style-hint {
+    flex-basis: 100%;
+}
+.obwp-screen-hide {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    font-size: 0.8125rem;
+    cursor: pointer;
+}
+/* Sur un palier : seules les sections et les réglages par écran restent */
+.obwp-pane-style.obwp-screen-bp > details.obwp-style-section:not(.obwp-has-responsive),
+.obwp-pane-style.obwp-screen-bp .obwp-style-section-body > :not(.obwp-resp-host) {
+    display: none !important;
+}
+.obwp-resp-host {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+}
+/* Réglage propre au palier affiché (sinon : valeur de l'écran au-dessus) */
+.obwp-pane-style .is-overridden {
+    box-shadow: inset 3px 0 0 #2271b1;
+    padding-left: 0.6rem;
+}
+html.obwp-dark #_page_blocks .obwp-screen-tabs button.obwp-has-values::after {
+    background: var(--obwp-accent);
+}
+html.obwp-dark #_page_blocks .obwp-screen-tabs button.is-active.obwp-has-values::after {
+    background: var(--obwp-bg);
+}
+html.obwp-dark #_page_blocks .obwp-pane-style .is-overridden {
+    box-shadow: inset 3px 0 0 var(--obwp-accent);
+}
+
 /* Icônes des onglets d'Options du thème (clé 'icon' de obwp_get_admin_tabs()) */
 .nav-tab .obwp-tab-icon {
     width: 16px;

@@ -59,6 +59,8 @@ function render_admin_UI($post) {
         'bg_patterns' => array_map(fn($pattern) => (string) ($pattern['label'] ?? ''), obwp_get_bg_patterns()),
         // Couleurs du thème proposées dans les réglages de couleur (filtre obwp_theme_colors, vide par défaut)
         'theme_colors' => obwp_get_theme_colors(),
+        // Paliers d'écran de l'onglet Style (Options du thème > Breakpoints), du plus large au plus étroit
+        'breakpoints' => obwp_get_breakpoints(),
         // Modèles de blocs (includes/block-templates.php) et version du format, vérifiée au collage
         'block_templates' => current_user_can('obwp_manage_blocks') ? obwp_get_block_templates() : [],
         'templates_nonce' => wp_create_nonce('obwp_block_templates'),

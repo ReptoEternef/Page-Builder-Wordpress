@@ -18,6 +18,8 @@
 require_once get_template_directory() . '/includes/block-style.php';
 // Couleurs du thème (Options du thème > Couleurs) : :root du CSS enfant + ajustements, filtre obwp_theme_colors
 require_once get_template_directory() . '/includes/theme-colors.php';
+// Paliers d'écran des réglages responsive (Options du thème > Breakpoints), lus par block-style.php
+require_once get_template_directory() . '/includes/breakpoints.php';
 // Modèles de blocs (Ajouter un bloc > Mes modèles) : stockage et actions AJAX
 require_once get_template_directory() . '/includes/block-templates.php';
 
@@ -446,6 +448,12 @@ function obwp_get_admin_tabs() {
             'label'      => 'Couleurs',
             'capability' => 'manage_options',
             'file'       => get_template_directory() . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'admin-tab-colors.php',
+        ],
+        'breakpoints' => [
+            'icon'       => 'smartphone',
+            'label'      => 'Breakpoints',
+            'capability' => 'manage_options',
+            'file'       => get_template_directory() . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'admin-tab-breakpoints.php',
         ],
     ];
 

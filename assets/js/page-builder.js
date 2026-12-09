@@ -2533,7 +2533,7 @@ function obwpStyleSections(block) {
 // Un réglage de l'onglet Style est-il rempli ? (pastille sur l'onglet, visible sans l'ouvrir)
 function obwpStyleHasValues(block) {
     const style = block.values?.style;
-    if (style && typeof style === 'object' && ['base', 'hover'].some(state =>
+    if (style && typeof style === 'object' && ['base', 'hover', 'bp'].some(state =>
         style[state] && typeof style[state] === 'object' && Object.keys(style[state]).length)) return true;
     const bg = block.values?.bg;
     if (bg && typeof bg === 'object' && !Array.isArray(bg) && Object.keys(bg).length) return true;
@@ -2627,7 +2627,7 @@ function obwpBuildStyleControl(block, name) {
 }
 
 // ---- Réglages enregistrés dans values.style.base (espacements, arrondi) ----
-// "base" = tous les écrans ; les breakpoints viendront à côté (style.tablet, style.mobile), sans migration.
+// "base" = tous les écrans ; paliers d'écran dans values.style.bp.<slug> (voir plus bas).
 // Nettoyés à la sauvegarde et transformés en CSS côté PHP (includes/block-style.php).
 const OBWP_UNITS_SPACING = ['px', 'rem', 'em', '%', 'vh', 'vw'];
 const OBWP_UNITS_RADIUS = ['px', 'rem', 'em', '%'];
@@ -2697,42 +2697,224 @@ function obwpTinyColorMap() {
     return map.length ? map : undefined;
 }
 
+// ---- Paliers d'écran (Options du thème > Breakpoints, php.breakpoints), du plus large au plus étroit ----
+// Écran 'base' = Ordi (tous les écrans). Un palier hérite de l'écran au-dessus : seules les valeurs qui changent
+// sont enregistrées, dans values.style.bp.<slug> (espacements, largeur, texte, gaps, hide) et
+// values.align.bp.<slug> (alignement et sens des blocs du conteneur). Un seul écran choisi pour tous les blocs.
+const OBWP_BREAKPOINTS = Array.isArray(php.breakpoints) ? php.breakpoints.filter(bp => bp && typeof bp.slug === 'string') : [];
+const OBWP_SCREEN_KEY = 'obwp_screen';
+let obwpScreen = (() => {
+    try {
+        const saved = sessionStorage.getItem(OBWP_SCREEN_KEY);
+        return OBWP_BREAKPOINTS.some(bp => bp.slug === saved) ? saved : 'base';
+    } catch (error) {
+        return 'base';
+    }
+})();
+const obwpStylePanes = new Set(); // panneaux Style construits, mis à jour au changement d'écran
+
+function obwpIsObject(v) {
+    return !!v && typeof v === 'object' && !Array.isArray(v);
+}
+
+// Réglages d'un état : 'base', 'hover' ou l'identifiant d'un palier (values.style.bp.<slug>)
+function obwpStyleState(block, state) {
+    const style = block.values?.style;
+    if (!obwpIsObject(style)) return {};
+    const values = (state === 'base' || state === 'hover') ? style[state] : (obwpIsObject(style.bp) ? style.bp[state] : null);
+    return obwpIsObject(values) ? values : {};
+}
+
+// Alignement du conteneur à cet écran : values.align (Ordi) ou values.align.bp.<slug>
+function obwpAlignState(block, screen) {
+    const align = obwpIsObject(block.values?.align) ? block.values.align : {};
+    if (screen === 'base') return align;
+    return (obwpIsObject(align.bp) && obwpIsObject(align.bp[screen])) ? align.bp[screen] : {};
+}
+
+// Écrans plus larges que screen, du plus large au plus proche ('base' d'abord)
+function obwpWiderScreens(screen) {
+    const out = [];
+    for (const state of ['base', ...OBWP_BREAKPOINTS.map(bp => bp.slug)]) {
+        if (state === screen) break;
+        out.push(state);
+    }
+    return screen === 'base' ? [] : out;
+}
+
+// Valeur héritée à cet écran (celle des écrans plus larges), clé par clé. Une valeur simple (text_align) va dans .value.
+function obwpInheritedStyle(block, group, screen) {
+    const out = {};
+    obwpWiderScreens(screen).forEach(state => {
+        const value = obwpStyleState(block, state)[group];
+        if (obwpIsObject(value)) Object.assign(out, value);
+        else if (value !== undefined && value !== null) out.value = value;
+    });
+    return out;
+}
+
+function obwpScreenHasValues(block, screen) {
+    return Object.keys(obwpStyleState(block, screen)).length > 0
+        || (block.type === 'container' && Object.keys(obwpAlignState(block, screen)).length > 0);
+}
+
+function obwpScreenLabel(screen) {
+    return OBWP_BREAKPOINTS.find(bp => bp.slug === screen)?.label || 'Ordi';
+}
+
+// Change l'écran réglé dans tous les onglets Style ouverts (et le garde pour cet onglet du navigateur)
+function obwpSetScreen(screen) {
+    obwpScreen = screen;
+    try { sessionStorage.setItem(OBWP_SCREEN_KEY, screen); } catch (error) {}
+    obwpStylePanes.forEach(pane => {
+        if (pane.isConnected) pane.obwpApplyScreen();
+        else obwpStylePanes.delete(pane); // bloc supprimé
+    });
+}
+
+function obwpRefreshScreenMarks(block) {
+    if (block.screenUI) block.screenUI.sync();
+}
+
+// En tête de l'onglet Style : Ordi + un bouton par palier (pastille = valeurs propres à ce palier),
+// et pour un palier : sa largeur, « Masquer sur cet écran » et « Tout hériter »
+function obwpBuildScreenBar(block, pane, canHide) {
+    const bar = document.createElement('div');
+    bar.className = 'obwp-screens';
+    bar.addEventListener('input', (e) => e.stopPropagation()); // pas de name : enregistré ici
+    const group = document.createElement('div');
+    group.className = 'obwp-segmented obwp-screen-tabs';
+    const screens = [{ slug: 'base', label: 'Ordi', icon: 'desktop', title: 'Tous les écrans' },
+        ...OBWP_BREAKPOINTS.map(bp => ({ slug: bp.slug, label: bp.label, icon: bp.icon || 'smartphone', title: bp.label + ' : ' + bp.max + ' px et moins' }))];
+    const buttons = screens.map(screen => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.dataset.screen = screen.slug;
+        btn.title = screen.title;
+        const icon = document.createElement('span');
+        icon.className = 'dashicons dashicons-' + screen.icon;
+        const text = document.createElement('span');
+        text.textContent = screen.label;
+        btn.append(icon, text);
+        btn.addEventListener('click', () => obwpSetScreen(screen.slug));
+        group.appendChild(btn);
+        return btn;
+    });
+
+    const info = document.createElement('div');
+    info.className = 'obwp-screen-info';
+    const infoText = document.createElement('p');
+    infoText.className = 'obwp-style-hint';
+    info.appendChild(infoText);
+    let hide = null;
+    if (canHide) {
+        const label = document.createElement('label');
+        label.className = 'obwp-checkbox-label obwp-screen-hide';
+        hide = document.createElement('input');
+        hide.type = 'checkbox';
+        hide.addEventListener('input', () => obwpSetStyleGroup(block, 'hide', hide.checked ? true : null, obwpScreen));
+        const text = document.createElement('span');
+        text.textContent = 'Masquer ce bloc sur cet écran';
+        label.append(hide, text);
+        info.appendChild(label);
+    }
+    const reset = document.createElement('button');
+    reset.type = 'button';
+    reset.className = 'button-link obwp-screen-reset';
+    reset.textContent = 'Tout reprendre de l\'écran au-dessus';
+    reset.addEventListener('click', async () => {
+        const screen = obwpScreen;
+        const ok = await obwpConfirmDialog('Réglages ' + obwpScreenLabel(screen),
+            'Les réglages propres à cet écran seront retirés de ce bloc : il reprendra ceux de l\'écran au-dessus.', 'Retirer');
+        if (!ok) return;
+        const style = block.values?.style;
+        if (obwpIsObject(style) && obwpIsObject(style.bp)) {
+            delete style.bp[screen];
+            if (!Object.keys(style.bp).length) delete style.bp;
+            if (!Object.keys(style).length) delete block.values.style;
+        }
+        const align = block.values?.align;
+        if (obwpIsObject(align) && obwpIsObject(align.bp)) {
+            delete align.bp[screen];
+            if (!Object.keys(align.bp).length) delete align.bp;
+            if (!Object.keys(align).length) delete block.values.align;
+        }
+        refreshSideJSON(exportPageJSON());
+        obwpUpdateStyleTabDot(block);
+        pane.obwpApplyScreen();
+    });
+    info.appendChild(reset);
+    bar.append(group, info);
+
+    function sync() {
+        const bp = OBWP_BREAKPOINTS.find(b => b.slug === obwpScreen);
+        buttons.forEach(btn => {
+            const active = btn.dataset.screen === obwpScreen;
+            btn.classList.toggle('is-active', active);
+            btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+            btn.classList.toggle('obwp-has-values', btn.dataset.screen !== 'base' && obwpScreenHasValues(block, btn.dataset.screen));
+        });
+        info.hidden = !bp;
+        if (bp) {
+            infoText.textContent = bp.label + ' : ' + bp.max + ' px et moins. Case vide = valeur de l\'écran au-dessus ; un réglage propre à cet écran est marqué en bleu.';
+            if (hide) hide.checked = !!obwpStyleState(block, bp.slug).hide;
+            reset.hidden = !obwpScreenHasValues(block, bp.slug);
+        }
+        // Réglages propres à l'écran affiché
+        const state = bp ? obwpStyleState(block, bp.slug) : {};
+        const align = bp ? obwpAlignState(block, bp.slug) : {};
+        pane.querySelectorAll('[data-group]').forEach(row => row.classList.toggle('is-overridden', !!bp && state[row.dataset.group] !== undefined));
+        pane.querySelectorAll('[data-align-key]').forEach(row => row.classList.toggle('is-overridden', !!bp && align[row.dataset.alignKey] !== undefined));
+    }
+    return { bar, sync };
+}
+
 function obwpGetStyleGroup(block, group, state = 'base') {
-    const group_ = block.values?.style?.[state]?.[group];
-    return (group_ && typeof group_ === 'object' && !Array.isArray(group_)) ? group_ : {};
+    const group_ = obwpStyleState(block, state)[group];
+    return obwpIsObject(group_) ? group_ : {};
 }
 
 // data = { top: 10, …, unit: 'px' }, ou null pour retirer le groupe. Les objets vides sont retirés du JSON.
-// state = 'base' (tous les écrans) ou 'hover' (survol). data peut aussi être un nombre (survol : lift, scale, duration).
+// state = 'base' (tous les écrans), 'hover' (survol) ou l'identifiant d'un palier (values.style.bp.<slug>).
+// data peut aussi être un nombre (survol : lift, scale, duration), une chaîne (text_align) ou true (hide).
 function obwpSetStyleGroup(block, group, data, state = 'base') {
     if (!block.values || Array.isArray(block.values)) block.values = {};
-    const isObject = v => v && typeof v === 'object' && !Array.isArray(v);
+    const isObject = obwpIsObject;
     const style = isObject(block.values.style) ? block.values.style : {};
-    const base = isObject(style[state]) ? style[state] : {};
+    const isBreakpoint = state !== 'base' && state !== 'hover';
+    const holder = isBreakpoint ? (isObject(style.bp) ? style.bp : {}) : style;
+    const base = isObject(holder[state]) ? holder[state] : {};
     if (data !== null && data !== undefined) base[group] = data;
     else delete base[group];
-    if (Object.keys(base).length) style[state] = base;
-    else delete style[state];
+    if (Object.keys(base).length) holder[state] = base;
+    else delete holder[state];
+    if (isBreakpoint) {
+        if (Object.keys(holder).length) style.bp = holder;
+        else delete style.bp;
+    }
     if (Object.keys(style).length) block.values.style = style;
     else delete block.values.style;
 
     const JSON = exportPageJSON();
     refreshSideJSON(JSON);
     obwpUpdateStyleTabDot(block);
+    obwpRefreshScreenMarks(block);
 }
 
 // Quatre cases (côtés ou coins) + cadenas « lier » + unité. Pas de name sur ces champs : ils écrivent
 // eux-mêmes dans values.style (l'événement est arrêté avant l'écouteur du bloc, qui lit les name).
-function obwpBuildBoxControl(block, box) {
+function obwpBuildBoxControl(block, box, screen = 'base') {
     const row = document.createElement('div');
     row.className = 'obwp-style-control obwp-box-control';
+    row.dataset.group = box.group;
     const title = document.createElement('span');
     title.className = 'obwp-box-title';
     title.textContent = box.label;
     const line = document.createElement('div');
     line.className = 'obwp-box-inputs';
 
-    const saved = obwpGetStyleGroup(block, box.group);
+    const saved = obwpGetStyleGroup(block, box.group, screen);
+    const inherited = obwpInheritedStyle(block, box.group, screen); // palier : valeurs de l'écran au-dessus en indication
     const inputs = box.keys.map((key, i) => {
         const cell = document.createElement('label');
         cell.className = 'obwp-box-cell';
@@ -2741,6 +2923,7 @@ function obwpBuildBoxControl(block, box) {
         input.step = 'any';
         if (box.min !== undefined) input.min = box.min;
         input.value = (saved[key] !== undefined && saved[key] !== null) ? saved[key] : '';
+        if (inherited[key] !== undefined) input.placeholder = inherited[key];
         const caption = document.createElement('span');
         caption.textContent = box.captions[i];
         cell.append(input, caption);
@@ -2766,18 +2949,19 @@ function obwpBuildBoxControl(block, box) {
     unit.title = 'Unité';
     box.units.forEach(u => unit.add(new Option(u, u)));
     if (box.units.includes(saved.unit)) unit.value = saved.unit;
+    else if (box.units.includes(inherited.unit)) unit.value = inherited.unit;
 
     const commit = () => {
         const data = {};
         // Réglages du même groupe écrits par un autre contrôle (bordure : style, couleur)
-        const current = obwpGetStyleGroup(block, box.group);
+        const current = obwpGetStyleGroup(block, box.group, screen);
         (box.extraKeys || []).forEach(key => { if (current[key] !== undefined) data[key] = current[key]; });
         inputs.forEach((input, i) => {
             const number = parseFloat(input.value);
             if (input.value.trim() !== '' && Number.isFinite(number)) data[box.keys[i]] = number;
         });
         if (box.keys.some(key => key in data)) data.unit = unit.value;
-        obwpSetStyleGroup(block, box.group, Object.keys(data).length ? data : null);
+        obwpSetStyleGroup(block, box.group, Object.keys(data).length ? data : null, screen);
     };
 
     inputs.forEach(input => input.addEventListener('input', (e) => {
@@ -2805,9 +2989,10 @@ function obwpBuildBoxControl(block, box) {
 }
 
 // Un écart (config.json "gaps") : une valeur + unité, rangée dans values.style.base sous son nom
-function obwpBuildGapControl(block, gap) {
+function obwpBuildGapControl(block, gap, screen = 'base') {
     const row = document.createElement('div');
     row.className = 'obwp-style-control obwp-gap-control';
+    row.dataset.group = gap.name;
     const id = uniqueID('obwp-gap');
     const label = document.createElement('label');
     label.htmlFor = id;
@@ -2815,13 +3000,15 @@ function obwpBuildGapControl(block, gap) {
     const line = document.createElement('div');
     line.className = 'obwp-box-inputs';
 
-    const saved = obwpGetStyleGroup(block, gap.name);
+    const saved = obwpGetStyleGroup(block, gap.name, screen);
+    const inherited = obwpInheritedStyle(block, gap.name, screen);
     const input = document.createElement('input');
     input.type = 'number';
     input.step = 'any';
     input.min = 0;
     input.id = id;
     input.value = (saved.value !== undefined && saved.value !== null) ? saved.value : '';
+    if (inherited.value !== undefined) input.placeholder = inherited.value;
     const cell = document.createElement('div');
     cell.className = 'obwp-box-cell';
     cell.appendChild(input);
@@ -2831,13 +3018,14 @@ function obwpBuildGapControl(block, gap) {
     unit.title = 'Unité';
     OBWP_UNITS_SPACING.forEach(u => unit.add(new Option(u, u)));
     if (OBWP_UNITS_SPACING.includes(saved.unit)) unit.value = saved.unit;
+    else if (OBWP_UNITS_SPACING.includes(inherited.unit)) unit.value = inherited.unit;
 
     const commit = (e) => {
         e.stopPropagation(); // pas de name : on enregistre ici, pas dans l'écouteur du bloc
         const number = parseFloat(input.value);
         obwpSetStyleGroup(block, gap.name, (input.value.trim() !== '' && Number.isFinite(number))
             ? { value: number, unit: unit.value }
-            : null);
+            : null, screen);
     };
     input.addEventListener('input', commit);
     unit.addEventListener('input', commit);
@@ -2851,9 +3039,10 @@ function obwpBuildGapControl(block, gap) {
 // content_width (conteneur) : largeur des blocs « contenus » qu'il contient, 1200 px par défaut.
 const OBWP_UNITS_WIDTH = ['px', '%', 'rem', 'em', 'vw'];
 
-function obwpBuildWidthControl(block, name) {
+function obwpBuildWidthControl(block, name, screen = 'base') {
     const row = document.createElement('div');
     row.className = 'obwp-style-control obwp-width-control';
+    row.dataset.group = name;
     row.addEventListener('input', (e) => e.stopPropagation()); // pas de name, enregistré ici
     const id = uniqueID('obwp-width');
     const label = document.createElement('label');
@@ -2862,13 +3051,14 @@ function obwpBuildWidthControl(block, name) {
     const line = document.createElement('div');
     line.className = 'obwp-box-inputs';
 
-    const saved = obwpGetStyleGroup(block, name);
+    const saved = obwpGetStyleGroup(block, name, screen);
+    const inherited = obwpInheritedStyle(block, name, screen);
     const input = document.createElement('input');
     input.type = 'number';
     input.step = 'any';
     input.min = 0;
     input.id = id;
-    input.placeholder = name === 'content_width' ? '1200' : '';
+    input.placeholder = inherited.value !== undefined ? inherited.value : (name === 'content_width' ? '1200' : '');
     input.value = (saved.value !== undefined && saved.value !== null) ? saved.value : '';
     const cell = document.createElement('div');
     cell.className = 'obwp-box-cell';
@@ -2878,9 +3068,11 @@ function obwpBuildWidthControl(block, name) {
     unit.title = 'Unité';
     OBWP_UNITS_WIDTH.forEach(u => unit.add(new Option(u, u)));
     if (OBWP_UNITS_WIDTH.includes(saved.unit)) unit.value = saved.unit;
+    else if (OBWP_UNITS_WIDTH.includes(inherited.unit)) unit.value = inherited.unit;
     line.append(cell, unit);
 
-    let align = ['left', 'center', 'right'].includes(saved.align) ? saved.align : 'center';
+    let align = ['left', 'center', 'right'].includes(saved.align) ? saved.align
+        : (['left', 'center', 'right'].includes(inherited.align) ? inherited.align : 'center');
     let alignGroup = null;
     if (name === 'width') {
         alignGroup = document.createElement('div');
@@ -2910,7 +3102,7 @@ function obwpBuildWidthControl(block, name) {
             ? { value: number, unit: unit.value }
             : null;
         if (data && name === 'width') data.align = align;
-        obwpSetStyleGroup(block, name, data);
+        obwpSetStyleGroup(block, name, data, screen);
         sync();
     }
     input.addEventListener('input', commit);
@@ -3158,41 +3350,62 @@ function obwpBuildChoice(labelText, options, current, onPick) {
 }
 
 // Section Alignement : blocs dans le conteneur (values.align { h, v }) et texte du bloc (style.base.text_align)
-function obwpBuildAlignControls(block, section) {
+// screen = 'base' (Ordi) ou un palier : values.align.bp.<slug> et values.style.bp.<slug>.text_align
+function obwpBuildAlignControls(block, section, screen = 'base') {
     const wrap = document.createElement('div');
     wrap.className = 'obwp-align-controls';
-    const isObject = v => v && typeof v === 'object' && !Array.isArray(v);
+    const isObject = obwpIsObject;
+    const isBreakpoint = screen !== 'base';
+    const empty = isBreakpoint ? 'Hérité' : 'Par défaut'; // palier : '' = valeur de l'écran au-dessus
 
     if (section.alignContainer) {
-        const saved = isObject(block.values?.align) ? block.values.align : {};
+        const saved = obwpAlignState(block, screen);
         const setAlign = (axis, value) => {
             if (!block.values || Array.isArray(block.values)) block.values = {};
             const align = isObject(block.values.align) ? { ...block.values.align } : {};
-            if (value) align[axis] = value;
-            else delete align[axis];
+            if (isBreakpoint) {
+                const bps = isObject(align.bp) ? { ...align.bp } : {};
+                const state = isObject(bps[screen]) ? { ...bps[screen] } : {};
+                if (value) state[axis] = value;
+                else delete state[axis];
+                if (Object.keys(state).length) bps[screen] = state;
+                else delete bps[screen];
+                if (Object.keys(bps).length) align.bp = bps;
+                else delete align.bp;
+            } else if (value) {
+                align[axis] = value;
+            } else {
+                delete align[axis];
+            }
             if (Object.keys(align).length) block.values.align = align;
             else delete block.values.align;
             const JSON = exportPageJSON();
             refreshSideJSON(JSON);
             obwpUpdateStyleTabDot(block);
+            obwpRefreshScreenMarks(block);
         };
-        wrap.appendChild(obwpBuildChoice('Blocs : horizontal',
-            [['', 'Par défaut'], ['start', 'Gauche'], ['center', 'Centre'], ['end', 'Droite']],
-            saved.h, value => setAlign('h', value)));
-        wrap.appendChild(obwpBuildChoice('Blocs : vertical',
-            [['', 'Par défaut'], ['start', 'Haut'], ['center', 'Centre'], ['end', 'Bas']],
-            saved.v, value => setAlign('v', value)));
+        const choice = (key, labelText, options) => {
+            const row = obwpBuildChoice(labelText, options, saved[key], value => setAlign(key, value));
+            row.dataset.alignKey = key;
+            wrap.appendChild(row);
+        };
+        // Palier : sens des blocs (en colonne / en ligne), par défaut celui de l'écran au-dessus
+        if (isBreakpoint) choice('dir', 'Sens des blocs', [['', empty], ['column', 'En colonne'], ['row', 'En ligne']]);
+        choice('h', 'Blocs : horizontal', [['', empty], ['start', 'Gauche'], ['center', 'Centre'], ['end', 'Droite']]);
+        choice('v', 'Blocs : vertical', [['', empty], ['start', 'Haut'], ['center', 'Centre'], ['end', 'Bas']]);
         const hint = document.createElement('p');
         hint.className = 'obwp-style-hint';
         hint.textContent = 'Place les blocs dans le conteneur. Côte à côte, un alignement horizontal rend à chaque bloc sa largeur naturelle au lieu d\'une part égale.';
         wrap.appendChild(hint);
     }
     if (section.alignText) {
-        const saved = block.values?.style?.base?.text_align || '';
-        wrap.appendChild(obwpBuildChoice('Texte',
-            [['', 'Par défaut'], ['left', 'Gauche', 'editor-alignleft'], ['center', 'Centre', 'editor-aligncenter'],
+        const saved = obwpStyleState(block, screen).text_align || '';
+        const row = obwpBuildChoice('Texte',
+            [['', empty], ['left', 'Gauche', 'editor-alignleft'], ['center', 'Centre', 'editor-aligncenter'],
              ['right', 'Droite', 'editor-alignright'], ['justify', 'Justifié', 'editor-justify']],
-            saved, value => obwpSetStyleGroup(block, 'text_align', value || null)));
+            saved, value => obwpSetStyleGroup(block, 'text_align', value || null, screen));
+        row.dataset.group = 'text_align';
+        wrap.appendChild(row);
     }
     return wrap;
 }
@@ -3692,6 +3905,7 @@ function obwpSyncSegmented(group, checked) {
 function obwpBuildStylePane(block) {
     const pane = document.createElement('div');
     pane.className = 'obwp-pane obwp-pane-style';
+    const parts = []; // par section : ses réglages par écran, reconstruits au changement d'écran
 
     block.styleSections.forEach((section, index) => {
         const details = document.createElement('details');
@@ -3727,8 +3941,33 @@ function obwpBuildStylePane(block) {
             if (target && !Array.isArray(target)) target[name] = field;
         });
 
-        (section.widths || []).forEach(name => body.appendChild(obwpBuildWidthControl(block, name)));
-        if (section.alignContainer || section.alignText) body.appendChild(obwpBuildAlignControls(block, section));
+        // Réglages par écran (largeur, alignement, espacements, gaps) : construits pour l'écran choisi
+        // (Ordi ou un palier), et reconstruits quand on en change. Les autres réglages sont communs à tous les écrans.
+        const responsiveBoxes = section.key === 'spacing';
+        const responsive = !!((section.widths && section.widths.length) || section.alignContainer || section.alignText
+            || responsiveBoxes || (section.gaps && section.gaps.length));
+        const respHost = document.createElement('div');
+        respHost.className = 'obwp-resp-host';
+        const renderResponsive = () => {
+            const screen = obwpScreen;
+            respHost.replaceChildren();
+            (section.widths || []).forEach(name => respHost.appendChild(obwpBuildWidthControl(block, name, screen)));
+            if (section.alignContainer || section.alignText) respHost.appendChild(obwpBuildAlignControls(block, section, screen));
+            if (responsiveBoxes) section.boxes.forEach(box => respHost.appendChild(obwpBuildBoxControl(block, box, screen)));
+            (section.gaps || []).forEach(gap => respHost.appendChild(obwpBuildGapControl(block, gap, screen)));
+            if (responsiveBoxes || (section.gaps && section.gaps.length) || (section.widths && section.widths.length)) {
+                const hint = document.createElement('p');
+                hint.className = 'obwp-style-hint';
+                hint.textContent = screen === 'base' ? 'Case vide = valeur du thème.' : 'Case vide = valeur de l\'écran au-dessus (en gris).';
+                respHost.appendChild(hint);
+            }
+        };
+        if (responsive) {
+            details.classList.add('obwp-has-responsive');
+            body.appendChild(respHost);
+            parts.push({ details, render: renderResponsive });
+        }
+
         // Section avec bascule Normal / Survol : les réglages normaux vont dans le premier panneau
         let target = body;
         let hoverPane = null;
@@ -3737,7 +3976,7 @@ function obwpBuildStylePane(block) {
             hoverPane = document.createElement('div');
             body.appendChild(obwpBuildStateSwitch(target, hoverPane));
         }
-        (section.boxes || []).forEach(box => target.appendChild(obwpBuildBoxControl(block, box)));
+        if (!responsiveBoxes) (section.boxes || []).forEach(box => target.appendChild(obwpBuildBoxControl(block, box)));
         if (section.borderLine) target.appendChild(obwpBuildBorderLineControl(block));
         if (section.shadow) target.appendChild(obwpBuildShadowControl(block));
         if (hoverPane) {
@@ -3754,9 +3993,8 @@ function obwpBuildStylePane(block) {
             details.addEventListener('toggle', initCss);
             block.initCssEditor = initCss;
         }
-        (section.gaps || []).forEach(gap => body.appendChild(obwpBuildGapControl(block, gap)));
         if (section.background) body.appendChild(obwpBuildBackgroundControl(block));
-        if (section.boxes || section.gaps || (section.widths && section.widths.length)) {
+        if (section.boxes && !responsiveBoxes) {
             const hint = document.createElement('p');
             hint.className = 'obwp-style-hint';
             hint.textContent = 'Case vide = valeur du thème.';
@@ -3776,6 +4014,27 @@ function obwpBuildStylePane(block) {
         });
         pane.appendChild(details);
     });
+
+    // Sélecteur d'écran (Options du thème > Breakpoints), si le bloc a des réglages par écran pour cet utilisateur
+    const lib = blocksLibrary[block.type] || {};
+    const canHide = canAdvancedOptions && !(lib.options && lib.options['no-wrapper']);
+    if (OBWP_BREAKPOINTS.length && (parts.length || canHide)) {
+        block.screenUI = obwpBuildScreenBar(block, pane, canHide);
+        pane.prepend(block.screenUI.bar);
+    }
+    // Sur un palier, seules les sections qui ont des réglages par écran restent (classe obwp-screen-bp, admin.css)
+    pane.obwpApplyScreen = () => {
+        const screen = block.screenUI ? obwpScreen : 'base';
+        pane.classList.toggle('obwp-screen-bp', screen !== 'base');
+        parts.forEach(part => part.render());
+        if (screen !== 'base' && !pane.querySelector(':scope > details.obwp-has-responsive[open]')) {
+            const first = pane.querySelector(':scope > details.obwp-has-responsive');
+            if (first) first.open = true;
+        }
+        obwpRefreshScreenMarks(block);
+    };
+    pane.obwpApplyScreen();
+    obwpStylePanes.add(pane);
 
     // Pastille de l'onglet : après l'enregistrement de la valeur par l'écouteur du bloc
     pane.addEventListener('input', () => setTimeout(() => obwpUpdateStyleTabDot(block), 0));

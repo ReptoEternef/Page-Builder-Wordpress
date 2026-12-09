@@ -21,8 +21,10 @@
  * Dégradé de bordure (border.gradient) : { "angle": 90, "stops": [ { "color": "#ff0000", "pos": 0 }, { "color": "@primary" } ] }
  * ("pos" en %, facultatif ; 2 couleurs minimum, 20 au plus).
  * Couleurs : "#rrggbb", ou "@slug" pour une couleur du thème (obwp_get_theme_colors(), filtre obwp_theme_colors).
- * "base" = tous les écrans. Les breakpoints (ex. "tablet", "mobile") viendront à côté, sans migration :
- * il suffira de les ajouter à obwp_style_breakpoints() et de les envelopper dans une media query.
+ * "base" = tous les écrans. Paliers d'écran (Options du thème > Breakpoints, includes/breakpoints.php) dans
+ * "bp" : { "tablet": { ... }, "mobile": { ... } }, mêmes clés que "base" mais seulement margin, padding, width,
+ * content_width, text_align, les gaps, et "hide": true (bloc masqué sur cet écran). Clé absente = valeur de l'écran
+ * au-dessus. Un @media (max-width) par palier, du plus large au plus étroit (obwp_block_breakpoints_css()).
  *
  * Gaps (écarts entre les éléments d'un bloc), déclarés dans son config.json et rangés dans "base" sous leur nom :
  *   "gaps": [ { "name": "gap", "label": "Gap entre titre et sous-titre" } ]
@@ -45,7 +47,7 @@ function obwp_style_schema(): array {
 
 // Noms réservés dans "base" : un gap de config.json ne peut pas les prendre
 function obwp_style_reserved_names(): array {
-    return array_merge(array_keys(obwp_style_schema()), ['shadow', 'width', 'content_width', 'text_align']);
+    return array_merge(array_keys(obwp_style_schema()), ['shadow', 'width', 'content_width', 'text_align', 'hide']);
 }
 
 // Dégradé linéaire : angle (deg) + couleurs (2 à 20), position en % facultative
@@ -173,10 +175,6 @@ function obwp_style_color_alpha(string $color, int $opacity): string {
     return 'color-mix(in srgb, ' . $css . ' ' . $opacity . '%, transparent)';
 }
 
-function obwp_style_breakpoints(): array {
-    return ['base'];
-}
-
 // Unités d'un écart (la première = défaut)
 function obwp_gap_units(): array {
     return ['px', 'rem', 'em', '%', 'vh', 'vw'];
@@ -203,46 +201,64 @@ function obwp_normalize_gaps(array $gaps): array {
     return $out;
 }
 
+// Groupes de obwp_style_schema() réglables par palier d'écran (le reste est commun à tous les écrans)
+function obwp_style_responsive_groups(): array {
+    return ['margin', 'padding'];
+}
+
+// Un état de values.style ("base", ou un palier de "bp" si $responsive) : nombres bornés et unités de la liste
+function obwp_sanitize_style_state($state, bool $responsive): array {
+    if (!is_array($state)) return [];
+    $out = [];
+    foreach (obwp_style_schema() as $group => $def) {
+        if ($responsive && !in_array($group, obwp_style_responsive_groups(), true)) continue;
+        $in = $state[$group] ?? null;
+        if (!is_array($in)) continue;
+        $values = [];
+        foreach ($def['keys'] as $key) {
+            if (!isset($in[$key]) || !is_numeric($in[$key])) continue;
+            $number = max($def['min'], min($def['max'], (float) $in[$key]));
+            $values[$key] = ($number == (int) $number) ? (int) $number : round($number, 3);
+        }
+        if (!$values) continue;
+        $values['unit'] = (isset($in['unit']) && in_array($in['unit'], $def['units'], true)) ? $in['unit'] : $def['units'][0];
+        if ($group === 'border') {
+            $values['style'] = in_array($in['style'] ?? '', obwp_border_styles(), true) ? $in['style'] : 'solid';
+            if ($color = obwp_style_color($in['color'] ?? '')) $values['color'] = $color;
+            if ($gradient = obwp_sanitize_gradient($in['gradient'] ?? null)) $values['gradient'] = $gradient;
+        }
+        $out[$group] = $values;
+    }
+    if (in_array($state['text_align'] ?? '', ['left', 'center', 'right', 'justify'], true)) $out['text_align'] = $state['text_align'];
+    if ($width = obwp_sanitize_style_width($state['width'] ?? null, true)) $out['width'] = $width;
+    if ($width = obwp_sanitize_style_width($state['content_width'] ?? null, false)) $out['content_width'] = $width;
+    if (!$responsive && ($shadow = obwp_sanitize_shadow($state['shadow'] ?? null))) $out['shadow'] = $shadow;
+    if ($responsive && !empty($state['hide'])) $out['hide'] = true;
+    // Gaps (noms déclarés dans les config.json) : { value, unit }
+    foreach ($state as $name => $in) {
+        if (!is_string($name) || in_array($name, obwp_style_reserved_names(), true) || !preg_match('/^[a-z][a-z0-9_]{0,30}$/', $name)) continue;
+        if (!is_array($in) || !isset($in['value']) || !is_numeric($in['value'])) continue;
+        $number = max(0, min(2000, (float) $in['value']));
+        $out[$name] = [
+            'value' => ($number == (int) $number) ? (int) $number : round($number, 3),
+            'unit'  => (isset($in['unit']) && in_array($in['unit'], obwp_gap_units(), true)) ? $in['unit'] : obwp_gap_units()[0],
+        ];
+    }
+    return $out;
+}
+
 // Garde uniquement des nombres bornés et des unités de la liste : rien d'autre ne peut arriver dans le CSS
 function obwp_sanitize_block_style($style): array {
     if (!is_array($style)) return [];
     $clean = [];
-    foreach (obwp_style_breakpoints() as $breakpoint) {
-        if (empty($style[$breakpoint]) || !is_array($style[$breakpoint])) continue;
-        $out = [];
-        foreach (obwp_style_schema() as $group => $def) {
-            $in = $style[$breakpoint][$group] ?? null;
-            if (!is_array($in)) continue;
-            $values = [];
-            foreach ($def['keys'] as $key) {
-                if (!isset($in[$key]) || !is_numeric($in[$key])) continue;
-                $number = max($def['min'], min($def['max'], (float) $in[$key]));
-                $values[$key] = ($number == (int) $number) ? (int) $number : round($number, 3);
-            }
-            if (!$values) continue;
-            $values['unit'] = (isset($in['unit']) && in_array($in['unit'], $def['units'], true)) ? $in['unit'] : $def['units'][0];
-            if ($group === 'border') {
-                $values['style'] = in_array($in['style'] ?? '', obwp_border_styles(), true) ? $in['style'] : 'solid';
-                if ($color = obwp_style_color($in['color'] ?? '')) $values['color'] = $color;
-                if ($gradient = obwp_sanitize_gradient($in['gradient'] ?? null)) $values['gradient'] = $gradient;
-            }
-            $out[$group] = $values;
+    if ($base = obwp_sanitize_style_state($style['base'] ?? null, false)) $clean['base'] = $base;
+    // Paliers par identifiant, y compris ceux qui n'existent plus : leurs valeurs sont gardées (pas appliquées),
+    // et reviennent si le palier est recréé
+    if (!empty($style['bp']) && is_array($style['bp'])) {
+        foreach (array_slice($style['bp'], 0, 20, true) as $slug => $state) {
+            if (!obwp_is_breakpoint_slug($slug)) continue;
+            if ($state = obwp_sanitize_style_state($state, true)) $clean['bp'][$slug] = $state;
         }
-        if (in_array($style[$breakpoint]['text_align'] ?? '', ['left', 'center', 'right', 'justify'], true)) $out['text_align'] = $style[$breakpoint]['text_align'];
-        if ($width = obwp_sanitize_style_width($style[$breakpoint]['width'] ?? null, true)) $out['width'] = $width;
-        if ($width = obwp_sanitize_style_width($style[$breakpoint]['content_width'] ?? null, false)) $out['content_width'] = $width;
-        if ($shadow = obwp_sanitize_shadow($style[$breakpoint]['shadow'] ?? null)) $out['shadow'] = $shadow;
-        // Gaps (noms déclarés dans les config.json) : { value, unit }
-        foreach ($style[$breakpoint] as $name => $in) {
-            if (!is_string($name) || in_array($name, obwp_style_reserved_names(), true) || !preg_match('/^[a-z][a-z0-9_]{0,30}$/', $name)) continue;
-            if (!is_array($in) || !isset($in['value']) || !is_numeric($in['value'])) continue;
-            $number = max(0, min(2000, (float) $in['value']));
-            $out[$name] = [
-                'value' => ($number == (int) $number) ? (int) $number : round($number, 3),
-                'unit'  => (isset($in['unit']) && in_array($in['unit'], obwp_gap_units(), true)) ? $in['unit'] : obwp_gap_units()[0],
-            ];
-        }
-        if ($out) $clean[$breakpoint] = $out;
     }
     if ($hover = obwp_sanitize_style_hover($style['hover'] ?? null)) $clean['hover'] = $hover;
     return $clean;
@@ -381,8 +397,8 @@ function obwp_style_library(): array {
 function obwp_block_style_css(array $block): string {
     if (empty($block['values']['style']) || empty($block['id']) || !is_string($block['id'])) return '';
     $style = obwp_sanitize_block_style($block['values']['style']);
-    if (empty($style['base']) && empty($style['hover'])) return '';
-    $style += ['base' => [], 'hover' => []];
+    if (empty($style['base']) && empty($style['hover']) && empty($style['bp'])) return '';
+    $style += ['base' => [], 'hover' => [], 'bp' => []];
     $root = '#' . preg_replace('/[^A-Za-z0-9_-]/', '', $block['id']);
     $hover = $style['hover'];
     $is_container = ($block['type'] ?? '') === 'container';
@@ -490,8 +506,64 @@ function obwp_block_style_css(array $block): string {
 
     $library = obwp_style_library();
     $type = $block['type'] ?? '';
-    if (isset($library[$type]) && !empty($library[$type]->gaps)) {
-        $css .= obwp_gaps_css($root, $style['base'], $library[$type]->gaps);
+    $gaps = (isset($library[$type]) && !empty($library[$type]->gaps)) ? $library[$type]->gaps : [];
+    if ($gaps) $css .= obwp_gaps_css($root, $style['base'], $gaps);
+    return $css . obwp_block_breakpoints_css($root, $style, $gaps, $is_container);
+}
+
+// Le réglage $group (côté $side) est-il fait sur un des paliers existants ?
+function obwp_style_set_on_breakpoint(array $style, string $group, string $side): bool {
+    foreach (obwp_get_breakpoints() as $bp) {
+        if (isset($style['bp'][$bp['slug']][$group][$side])) return true;
+    }
+    return false;
+}
+
+// Paliers d'écran (Options du thème > Breakpoints), du plus large au plus étroit : un @media chacun, après le CSS
+// de base. Un palier plus étroit vient après, donc l'emporte ; une valeur non réglée reste celle de l'écran au-dessus.
+function obwp_block_breakpoints_css(string $root, array $style, array $gaps, bool $is_container): string {
+    $breakpoints = obwp_get_breakpoints();
+    if (!$breakpoints) return '';
+    $base = $style['base'] ?? [];
+    $narrowest = end($breakpoints)['slug'];
+    $css = '';
+    foreach ($breakpoints as $bp) {
+        $state = $style['bp'][$bp['slug']] ?? [];
+        $declarations = [];
+        $rules = '';
+        $after = ''; // après le @media du palier (largeur d'un bloc « contenu » au-dessus de 1250 px)
+        if (!empty($state['width'])) {
+            $value = obwp_style_number($state['width']['value']) . $state['width']['unit'];
+            $align = ['left' => 'margin-left:0;margin-right:auto', 'center' => 'margin-left:auto;margin-right:auto', 'right' => 'margin-left:auto;margin-right:0'];
+            $declarations[] = 'max-width:' . $value;
+            $declarations[] = $align[$state['width']['align']];
+            // Sous 1250 px, un bloc « contenu » garde sa marge habituelle (92vw, comme la largeur de base)
+            if ($bp['max'] <= 1250) {
+                $rules .= $root . '.contained{max-width:min(' . $value . ',92vw)}';
+            } else {
+                $rules .= $root . '.contained{max-width:' . $value . '}';
+                $after = '@media (max-width:1250px){' . $root . '.contained{max-width:min(' . $value . ',92vw)}}' . "\n";
+            }
+        }
+        $declarations = array_merge($declarations, obwp_style_declarations($state));
+        if (!empty($state['text_align'])) $declarations[] = 'text-align:' . $state['text_align'];
+        if (!empty($state['padding']) || !empty($state['width'])) $declarations[] = 'box-sizing:border-box';
+        // Garde-fou : sur le plus petit écran, une grande marge interne gauche / droite qu'aucun palier ne règle
+        // ne dépasse pas 6 % de la largeur de l'écran (sinon le texte se retrouve écrasé)
+        if ($bp['slug'] === $narrowest && !empty($base['padding']) && in_array($base['padding']['unit'], ['px', 'rem', 'em'], true)) {
+            foreach (['left', 'right'] as $side) {
+                if (empty($base['padding'][$side]) || $base['padding'][$side] <= 0 || obwp_style_set_on_breakpoint($style, 'padding', $side)) continue;
+                $declarations[] = 'padding-' . $side . ':min(' . obwp_style_number($base['padding'][$side]) . $base['padding']['unit'] . ',6vw)';
+            }
+        }
+        if (!empty($state['hide'])) $declarations[] = 'display:none!important';
+        if ($declarations) $rules = $root . '{' . implode(';', $declarations) . '}' . $rules;
+        if (!empty($state['content_width']) && $is_container) {
+            $rules .= $root . '{--obwp-content-width:' . obwp_style_number($state['content_width']['value']) . $state['content_width']['unit'] . '}';
+        }
+        if ($gaps) $rules .= str_replace("\n", '', obwp_gaps_css($root, $state, $gaps));
+        if ($rules) $css .= '@media (max-width:' . $bp['max'] . 'px){' . $rules . "}\n";
+        $css .= $after;
     }
     return $css;
 }
@@ -676,11 +748,24 @@ function obwp_bg_css(array $block): string {
 // "align": { "h": "center", "v": "end" } : start / center / end, chaque axe facultatif (vide = thème).
 // Droit « Mise en page des conteneurs » (obwp_get_layout_fields()). Suit la disposition : en colonne (verticale),
 // l'horizontal est align-items et le vertical justify-content ; côte à côte (horizontale), l'inverse.
+// Paliers d'écran : "bp": { "mobile": { "h": "center", "dir": "column" } } (dir = sens des blocs, row / column ;
+// clé absente = écran au-dessus). Identifiants gardés même si le palier a été supprimé (non appliqués).
 function obwp_sanitize_container_align($align): array {
     if (!is_array($align)) return [];
     $clean = [];
     foreach (['h', 'v'] as $axis) {
         if (in_array($align[$axis] ?? '', ['start', 'center', 'end'], true)) $clean[$axis] = $align[$axis];
+    }
+    if (!empty($align['bp']) && is_array($align['bp'])) {
+        foreach (array_slice($align['bp'], 0, 20, true) as $slug => $state) {
+            if (!obwp_is_breakpoint_slug($slug) || !is_array($state)) continue;
+            $out = [];
+            foreach (['h', 'v'] as $axis) {
+                if (in_array($state[$axis] ?? '', ['start', 'center', 'end'], true)) $out[$axis] = $state[$axis];
+            }
+            if (in_array($state['dir'] ?? '', ['row', 'column'], true)) $out['dir'] = $state['dir'];
+            if ($out) $clean['bp'][$slug] = $out;
+        }
     }
     return $clean;
 }
@@ -691,23 +776,53 @@ function obwp_container_align_css(array $block): string {
     if (!$align) return '';
     $root = '#' . preg_replace('/[^A-Za-z0-9_-]/', '', $block['id']);
     $flex = ['start' => 'flex-start', 'center' => 'center', 'end' => 'flex-end'];
-    $rules = function (bool $row) use ($align, $flex) {
+    $rules = function (array $align, bool $row) use ($flex) {
         $out = [];
         if (isset($align['h'])) $out[] = ($row ? 'justify-content:' : 'align-items:') . $flex[$align['h']];
         if (isset($align['v'])) $out[] = ($row ? 'align-items:' : 'justify-content:') . $flex[$align['v']];
-        return implode(';', $out);
+        return $out;
     };
     $row = ($block['values']['layout'] ?? '') === 'horizontal';
-    $css = $root . '{' . $rules($row) . "}\n";
-    if ($row) {
-        // Côte à côte, les blocs prennent chacun une part égale avec margin:auto (style.css), ce qui annulerait
-        // l'alignement : on retire ces marges, et la part égale si un alignement horizontal est choisi.
-        // :where() garde la priorité aux réglages propres de chaque bloc.
-        $children = ['margin-top:0', 'margin-bottom:0'];
-        if (isset($align['h'])) array_push($children, 'margin-left:0', 'margin-right:0', 'flex:0 1 auto');
-        $css .= $root . '>:where(.block, .container){' . implode(';', $children) . "}\n";
-        // Sous 1050 px, les blocs passent en colonne (style.css) : les axes s'inversent
-        $css .= '@media (max-width:1050px){' . $root . '{' . $rules(false) . "}}\n";
+    $base = array_intersect_key($align, ['h' => 1, 'v' => 1]);
+    $css = '';
+    if ($base) {
+        $css .= $root . '{' . implode(';', $rules($base, $row)) . "}\n";
+        if ($row) {
+            // Côte à côte, les blocs prennent chacun une part égale avec margin:auto (style.css), ce qui annulerait
+            // l'alignement : on retire ces marges, et la part égale si un alignement horizontal est choisi.
+            // :where() garde la priorité aux réglages propres de chaque bloc.
+            $children = ['margin-top:0', 'margin-bottom:0'];
+            if (isset($base['h'])) array_push($children, 'margin-left:0', 'margin-right:0', 'flex:0 1 auto');
+            $css .= $root . '>:where(.block, .container){' . implode(';', $children) . "}\n";
+            // Sous 1050 px, les blocs passent en colonne (style.css) : les axes s'inversent
+            $css .= '@media (max-width:1050px){' . $root . '{' . implode(';', $rules($base, false)) . "}}\n";
+        }
+    }
+
+    // Paliers d'écran, du plus large au plus étroit : alignement et sens hérités de l'écran au-dessus
+    $current = $base;
+    $dir = null; // sens choisi sur un palier plus large
+    foreach (obwp_get_breakpoints() as $bp) {
+        $state = $align['bp'][$bp['slug']] ?? [];
+        $current = array_merge($current, array_intersect_key($state, ['h' => 1, 'v' => 1]));
+        if (isset($state['dir'])) $dir = $state['dir'];
+        if (!$state) continue;
+        // Sens à cet écran : choisi, sinon celui du thème (horizontal passe en colonne sous 1050 px)
+        $in_row = $dir ? $dir === 'row' : ($row && $bp['max'] > 1050);
+        $declarations = $rules($current, $in_row);
+        $children = [];
+        if (isset($state['dir'])) {
+            array_unshift($declarations, 'flex-direction:' . $state['dir']);
+            // En ligne : une part égale par bloc, comme la disposition horizontale (style.css)
+            if ($state['dir'] === 'row') array_push($children, 'flex:1 1 0', 'min-width:0');
+        }
+        if ($in_row && $current) {
+            array_push($children, 'margin-top:0', 'margin-bottom:0');
+            if (isset($current['h'])) array_push($children, 'margin-left:0', 'margin-right:0', 'flex:0 1 auto');
+        }
+        $out = $declarations ? $root . '{' . implode(';', $declarations) . '}' : '';
+        if ($children) $out .= $root . '>:where(.block, .container){' . implode(';', $children) . '}';
+        if ($out) $css .= '@media (max-width:' . $bp['max'] . 'px){' . $out . "}\n";
     }
     return $css;
 }

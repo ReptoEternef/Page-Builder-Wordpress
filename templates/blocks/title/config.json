@@ -17,5 +17,8 @@
     ],
     "option_fields" : [
         { "name": "css_classes", "trad": false }
+    ],
+    "gaps" : [
+        { "name": "gap", "label": "Gap entre titre et sous-titre" }
     ]
 }

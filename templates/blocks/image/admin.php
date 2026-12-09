@@ -5,8 +5,6 @@
     
     <div class="obwp-block-body">
 
-        <?php include_block_options('top_layout_only', true, true, $this); ?>
-        
         <!-- Champs de contenu -->
         <div class="obwp-content-fields">
             <div class="obwp-field-row">
@@ -78,7 +76,5 @@
         </div>
         
 
-        
-        <?php include_block_options('bottom_default', true, true, $this); ?>
     </div>
 </div>

@@ -1326,12 +1326,21 @@ function obwpRememberPosition() {
             .map(el => el.closest('.block-item')?.id)
             .filter(Boolean);
 
+        // Blocs dont l'onglet Style est affiché, avec la section ouverte
+        const styleTabs = Array.from(document.querySelectorAll('#_page_blocks .obwp-pane-style:not([hidden])'))
+            .map(pane => ({
+                id: pane.closest('.block-item')?.id,
+                section: pane.querySelector(':scope > details.obwp-style-section[open]')?.dataset.section || null,
+            }))
+            .filter(tab => tab.id);
+
         sessionStorage.setItem(OBWP_RESTORE_KEY, JSON.stringify({
             time: Date.now(),
             scrollY: window.scrollY,
             anchorId: anchor ? anchor.id : null,
             anchorTop: anchor ? anchor.getBoundingClientRect().top : 0,
-            collapsed
+            collapsed,
+            styleTabs
         }));
     } catch (error) {
         // sessionStorage indisponible : on recharge simplement en haut de page
@@ -1383,6 +1392,18 @@ function obwpRestorePosition() {
     (saved.collapsed || []).forEach(id => {
         const blockAdmin = document.getElementById(id)?.querySelector(':scope > .obwp-block-admin');
         if (blockAdmin) blockAdmin.classList.add('obwp-collapsed');
+    });
+
+    // Onglet Style rouvert, sur la même section (avant de calculer la position : la hauteur change)
+    (saved.styleTabs || []).forEach(({ id, section }) => {
+        const item = document.getElementById(id);
+        if (!item) return;
+        const own = selector => Array.from(item.querySelectorAll(selector)).find(el => el.closest('.block-item') === item);
+        const tabBtn = own('.obwp-tab[data-tab="style"]');
+        if (!tabBtn) return;
+        tabBtn.click();
+        const details = section ? own('.obwp-pane-style > details.obwp-style-section[data-section="' + CSS.escape(section) + '"]') : null;
+        if (details && !details.open) details.open = true;
     });
 
     Promise.allSettled(obwpTinyInits).then(() => {
@@ -1909,45 +1930,1365 @@ function obwpSetBlockHidden(block, hidden, markChanged = true) {
     }
 }
 
-// CSS personnalisé : toujours une zone de texte sur plusieurs lignes (beaucoup d'admin.php, y compris
-// dans les thèmes enfants, ont encore un input sur une ligne), repliée dans un <details> pour gagner de la place.
-// Appelé avant setFieldsElements() : c'est la zone de texte qui est retrouvée par son name.
-function obwpSetupCustomCssField(blockDOM) {
-    blockDOM.querySelectorAll('input[name="custom_css"], textarea[name="custom_css"]').forEach(field => {
-        if (field.closest('.obwp-css-toggle')) return;
+// ---- Onglets Contenu / Style ----
+// Le admin.php d'un bloc ne contient que ses champs de contenu. La Disposition (en tête de l'onglet Contenu)
+// et l'onglet Style sont construits ici, à partir du config.json du bloc (blocksLibrary).
+// L'onglet Style n'est construit qu'au premier clic (rien de plus à charger tant qu'on ne l'ouvre pas).
 
-        let textarea = field;
-        if (field.tagName === 'INPUT') {
-            textarea = document.createElement('textarea');
-            for (const attr of field.attributes) {
-                if (attr.name !== 'type' && attr.name !== 'value') textarea.setAttribute(attr.name, attr.value);
-            }
-            field.replaceWith(textarea);
+// Champs gérés ici. Les anciens admin.php (thèmes enfants) les contiennent encore : ils sont retirés
+// au rendu (leurs valeurs viennent du JSON), pour qu'il n'y ait jamais deux champs du même nom.
+const OBWP_STYLE_FIELDS = ['layout', 'color_context', 'full-width', 'textured', 'custom_css', 'css_classes'];
+
+// Noms affichés des dispositions (sinon le nom du config.json, avec une majuscule)
+const OBWP_LAYOUT_LABELS = {
+    default: 'Par défaut',
+    vertical: 'Verticale',
+    horizontal: 'Horizontale',
+    separator: 'Avec séparateur',
+    rounded: 'Arrondie',
+    circular: 'Ronde',
+    grid: 'Grille',
+    reversed: 'Inversée',
+    right: 'À droite',
+    wrapped: 'Habillée',
+    second: 'Variante 2',
+    version2: 'Version 2',
+};
+
+function obwpLayoutLabel(layout) {
+    return OBWP_LAYOUT_LABELS[layout] || (layout.charAt(0).toUpperCase() + layout.slice(1));
+}
+
+// Le bloc a-t-il ce champ ? config.json (fields / option_fields), ou ancien admin.php qui le contenait
+function obwpBlockHasField(block, name) {
+    const lib = blocksLibrary[block.type] || {};
+    // Classes CSS : posées par block.twig sur le div commun, donc pour tout bloc qui en a un
+    if (name === 'css_classes' && !(lib.options && lib.options['no-wrapper'])) return true;
+    return (Array.isArray(lib.fields) && lib.fields.includes(name))
+        || (Array.isArray(lib.option_fields) && lib.option_fields.includes(name))
+        || !!(block.legacyStyleFields && block.legacyStyleFields.has(name));
+}
+
+// Mêmes règles qu'à la sauvegarde (obwp_enforce_builder_caps()) : réglages de mise en page du conteneur
+// = droit « Mise en page des conteneurs », tout le reste = « Options avancées »
+function obwpCanEditStyleField(block, name) {
+    if (block.type === 'container' && ['layout', 'full-width', 'textured'].includes(name)) {
+        return canContainerLayout;
+    }
+    return canAdvancedOptions;
+}
+
+// Retire d'un ancien admin.php les champs désormais construits ici (et leur cadre s'il devient vide).
+// Renvoie les noms trouvés, pour proposer quand même le champ si le config.json ne le déclare pas.
+function obwpRemoveLegacyStyleFields(root) {
+    const found = new Set();
+    const selector = OBWP_STYLE_FIELDS.map(name => '[name="' + name + '"]').join(',');
+    root.querySelectorAll(selector).forEach(field => {
+        found.add(field.name);
+        let target = field;
+        const label = field.closest('label');
+        if (label && root.contains(label)) {
+            target = label; // case à cocher dans son label
+        } else if (field.tagName === 'SELECT' && field.parentElement && field.parentElement !== root
+            && field.parentElement.children.length <= 2 && field.parentElement.querySelector(':scope > label')) {
+            target = field.parentElement; // obwp_dropdown() : <div><label>…</label><select></div>
         }
-        textarea.classList.add('obwp-css-textarea');
-        textarea.rows = 6;
-        textarea.spellcheck = false;
-        // Le placeholder sert aussi au CSS (:placeholder-shown) pour signaler un champ rempli quand il est replié
-        if (!textarea.placeholder) textarea.placeholder = 'Custom CSS';
-
-        const details = document.createElement('details');
-        details.className = 'obwp-css-toggle';
-        const summary = document.createElement('summary');
-        summary.textContent = 'CSS personnalisé';
-        textarea.before(details);
-        details.append(summary, textarea);
-
-        // Classes CSS dans le même dépliage (leur cadre .obwp-advanced-options est retiré s'il devient vide)
-        const classesField = blockDOM.querySelector('input[name="css_classes"]');
-        if (classesField && !classesField.closest('.obwp-css-toggle')) {
-            const oldWrapper = classesField.parentElement;
-            classesField.classList.add('obwp-css-classes');
-            details.appendChild(classesField);
-            if (oldWrapper && oldWrapper.classList.contains('obwp-advanced-options') && !oldWrapper.children.length) {
-                oldWrapper.remove();
-            }
+        let wrapper = target.parentElement;
+        target.remove();
+        while (wrapper && wrapper !== root && !wrapper.children.length
+            && wrapper.matches('.obwp-system-options, .obwp-advanced-options, .obwp-full-width-option')) {
+            const parent = wrapper.parentElement;
+            wrapper.remove();
+            wrapper = parent;
         }
     });
+    return found;
+}
+
+// Disposition : liste déroulante libellée, seulement s'il y a un vrai choix (au moins deux dispositions)
+function obwpBuildLayoutField(block) {
+    if (!obwpCanEditStyleField(block, 'layout')) return null;
+    const layouts = (blocksLibrary[block.type]?.layouts || []).filter(l => typeof l === 'string' && l !== '');
+    if (layouts.length < 2) return null;
+
+    const wrap = document.createElement('div');
+    wrap.className = 'obwp-layout-field';
+    const select = document.createElement('select');
+    select.name = 'layout';
+    select.id = uniqueID('obwp-layout');
+    layouts.forEach(layout => select.add(new Option(obwpLayoutLabel(layout), layout)));
+    const label = document.createElement('label');
+    label.htmlFor = select.id;
+    label.textContent = 'Disposition';
+    wrap.append(label, select);
+    return wrap;
+}
+
+// Sections de l'onglet Style auxquelles ce bloc et cet utilisateur ont droit
+function obwpStyleSections(block) {
+    const has = name => obwpBlockHasField(block, name) && obwpCanEditStyleField(block, name);
+    const sections = [];
+    // Réglages de values.style (droit « Options avancées ») : appliqués au <div id> que block.twig
+    // pose autour du bloc, absent des blocs « no-wrapper » (Ancre, Hero, Maps, Popup, Réseaux, Espace)
+    const lib = blocksLibrary[block.type] || {};
+    const styleAllowed = canAdvancedOptions && !(lib.options && lib.options['no-wrapper']);
+    // Largeur : pleine largeur, largeur max du bloc, et pour le conteneur largeur de son contenu
+    const widths = styleAllowed ? (block.type === 'container' ? ['width', 'content_width'] : ['width']) : [];
+    const widthFields = has('full-width') ? ['full-width'] : [];
+    if (widthFields.length || widths.length) sections.push({ key: 'width', label: 'Largeur', fields: widthFields, widths });
+    if (styleAllowed) {
+        sections.push({ key: 'spacing', label: 'Espacements', fields: [], boxes: [
+            { group: 'margin', label: 'Marge externe', keys: ['top', 'right', 'bottom', 'left'],
+              captions: ['Haut', 'Droite', 'Bas', 'Gauche'], units: OBWP_UNITS_SPACING },
+            { group: 'padding', label: 'Marge interne', keys: ['top', 'right', 'bottom', 'left'],
+              captions: ['Haut', 'Droite', 'Bas', 'Gauche'], units: OBWP_UNITS_SPACING, min: 0 },
+        ] });
+        // Gaps déclarés dans le config.json du bloc ("gaps")
+        const gaps = Array.isArray(lib.gaps) ? lib.gaps.filter(gap => gap && gap.name) : [];
+        if (gaps.length) sections.push({ key: 'gaps', label: 'Gaps', fields: [], gaps });
+        sections.push({ key: 'border', label: 'Bordure et ombre', fields: [], boxes: [
+            { group: 'radius', label: 'Arrondi', keys: ['tl', 'tr', 'br', 'bl'],
+              captions: ['Haut g.', 'Haut d.', 'Bas d.', 'Bas g.'], units: OBWP_UNITS_RADIUS, min: 0 },
+            { group: 'border', label: 'Épaisseur de la bordure', keys: ['top', 'right', 'bottom', 'left'],
+              captions: ['Haut', 'Droite', 'Bas', 'Gauche'], units: OBWP_UNITS_BORDER, min: 0, extraKeys: ['style', 'color', 'gradient'] },
+        ], borderLine: true, shadow: true, hoverable: true });
+    }
+    if (has('color_context')) sections.push({ key: 'colors', label: 'Couleurs', fields: ['color_context'] });
+    // Fond du conteneur (values.bg) : droit « Mise en page des conteneurs », comme à la sauvegarde
+    if (block.type === 'container' && canContainerLayout) {
+        sections.push({ key: 'background', label: 'Fond', fields: [], background: true });
+    }
+    // Mouvement et durée des transitions au survol
+    if (styleAllowed) sections.push({ key: 'hover', label: 'Survol', fields: [], hoverMotion: true });
+    const advanced = ['custom_css', 'css_classes'].filter(has);
+    if (advanced.length) sections.push({ key: 'advanced', label: 'Avancé', fields: advanced });
+    return sections;
+}
+
+// Un réglage de l'onglet Style est-il rempli ? (pastille sur l'onglet, visible sans l'ouvrir)
+function obwpStyleHasValues(block) {
+    const style = block.values?.style;
+    if (style && typeof style === 'object' && ['base', 'hover'].some(state =>
+        style[state] && typeof style[state] === 'object' && Object.keys(style[state]).length)) return true;
+    const bg = block.values?.bg;
+    if (bg && typeof bg === 'object' && !Array.isArray(bg) && Object.keys(bg).length) return true;
+    return (block.styleSections || []).some(section => section.fields.some(name => {
+        const value = readFieldValue(block.values?.[name], true);
+        if (name === 'color_context') return !!value && value !== 'default';
+        return value === true || (typeof value === 'string' && value.trim() !== '');
+    }));
+}
+
+function obwpUpdateStyleTabDot(block) {
+    if (block.styleTabBtn) block.styleTabBtn.classList.toggle('obwp-has-values', obwpStyleHasValues(block));
+}
+
+// Un champ de l'onglet Style. Chaque champ garde son name : c'est l'écouteur du bloc (setListener) qui enregistre.
+function obwpBuildStyleControl(block, name) {
+    const row = document.createElement('div');
+    row.className = 'obwp-style-control obwp-style-control--' + name;
+    let field;
+
+    if (name === 'full-width') {
+        // Deux boutons qui pilotent une case cachée (même valeur qu'avant : true / false)
+        field = document.createElement('input');
+        field.type = 'checkbox';
+        field.name = 'full-width';
+        field.hidden = true;
+        const group = document.createElement('div');
+        group.className = 'obwp-segmented';
+        [[false, 'Contenue'], [true, 'Pleine largeur']].forEach(([value, text]) => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.dataset.value = value ? '1' : '0';
+            btn.textContent = text;
+            btn.addEventListener('click', () => {
+                if (field.checked === value) return;
+                field.checked = value;
+                field.dispatchEvent(new Event('input', { bubbles: true }));
+                obwpSyncSegmented(group, field.checked);
+            });
+            group.appendChild(btn);
+        });
+        const hint = document.createElement('p');
+        hint.className = 'obwp-style-hint';
+        hint.textContent = 'Contenue : largeur maximale de 1200 px, avec l\'espace habituel autour du bloc.';
+        row.append(field, group, hint);
+    } else if (name === 'color_context') {
+        field = document.createElement('select');
+        field.name = 'color_context';
+        field.id = uniqueID('obwp-colors');
+        field.add(new Option('Couleurs normales', 'default'));
+        field.add(new Option('Couleurs inversées', 'color-inverted'));
+        const label = document.createElement('label');
+        label.htmlFor = field.id;
+        label.textContent = 'Contexte couleur';
+        row.append(label, field);
+    } else if (name === 'textured') {
+        field = document.createElement('input');
+        field.type = 'checkbox';
+        field.name = 'textured';
+        field.dataset.fieldTrad = 'notrad';
+        const label = document.createElement('label');
+        label.className = 'obwp-checkbox-label';
+        const text = document.createElement('span');
+        text.textContent = 'Texture';
+        label.append(field, text);
+        row.appendChild(label);
+    } else if (name === 'custom_css') {
+        field = document.createElement('textarea');
+        field.name = 'custom_css';
+        field.className = 'obwp-css-textarea';
+        field.rows = 6;
+        field.spellcheck = false;
+        field.placeholder = '## { margin-top: 2rem; }';
+        const label = document.createElement('label');
+        label.textContent = 'CSS personnalisé (## = ce bloc)';
+        row.append(label, field);
+    } else if (name === 'css_classes') {
+        field = document.createElement('input');
+        field.type = 'text';
+        field.name = 'css_classes';
+        field.className = 'obwp-input-full';
+        field.dataset.fieldTrad = 'notrad';
+        field.placeholder = 'classe-1 classe-2';
+        const label = document.createElement('label');
+        label.textContent = 'Classes CSS (sans le point)';
+        row.append(label, field);
+    }
+    return { row, field };
+}
+
+// ---- Réglages enregistrés dans values.style.base (espacements, arrondi) ----
+// "base" = tous les écrans ; les breakpoints viendront à côté (style.tablet, style.mobile), sans migration.
+// Nettoyés à la sauvegarde et transformés en CSS côté PHP (includes/block-style.php).
+const OBWP_UNITS_SPACING = ['px', 'rem', 'em', '%', 'vh', 'vw'];
+const OBWP_UNITS_RADIUS = ['px', 'rem', 'em', '%'];
+const OBWP_UNITS_BORDER = ['px', 'rem', 'em'];
+
+// Sélecteur de couleur : couleurs du thème (php.theme_colors, filtre obwp_theme_colors, vide par défaut)
+// puis couleur libre. Valeur '#rrggbb' ou '@slug' (couleur du thème) ; se lit et s'écrit par .value et
+// envoie 'input' comme un champ.
+function obwpColorPicker(value) {
+    const palette = (php.theme_colors && typeof php.theme_colors === 'object' && !Array.isArray(php.theme_colors))
+        ? php.theme_colors : {};
+    const isHex = v => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v);
+    const wrap = document.createElement('span');
+    wrap.className = 'obwp-color-picker';
+    const native = document.createElement('input');
+    native.type = 'color';
+    native.title = 'Couleur libre';
+    let current = '';
+
+    const swatches = Object.entries(palette).map(([slug, color]) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'obwp-swatch';
+        btn.title = color.label || slug;
+        btn.dataset.slug = slug;
+        // Une variable CSS du thème n'existe pas dans l'admin : aperçu par "preview" (hexa) si donné
+        const preview = isHex(color.preview) ? color.preview : (isHex(color.value) ? color.value : '');
+        if (preview) btn.style.background = preview;
+        else btn.classList.add('obwp-swatch--unknown');
+        btn.addEventListener('click', () => {
+            set('@' + slug);
+            wrap.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+        return btn;
+    });
+
+    function set(v) {
+        current = typeof v === 'string' ? v : '';
+        if (current.startsWith('@')) {
+            const color = palette[current.slice(1)];
+            const preview = color && (isHex(color.preview) ? color.preview : (isHex(color.value) ? color.value : ''));
+            if (preview) native.value = preview;
+        } else if (isHex(current)) {
+            native.value = current;
+        }
+        swatches.forEach(btn => btn.classList.toggle('is-active', current === '@' + btn.dataset.slug));
+    }
+    // L'événement natif remonte jusqu'aux écouteurs posés sur wrap, après cette mise à jour
+    native.addEventListener('input', () => set(native.value));
+    Object.defineProperty(wrap, 'value', { get: () => current, set });
+    set(value);
+    wrap.append(...swatches, native);
+    return wrap;
+}
+
+function obwpGetStyleGroup(block, group, state = 'base') {
+    const group_ = block.values?.style?.[state]?.[group];
+    return (group_ && typeof group_ === 'object' && !Array.isArray(group_)) ? group_ : {};
+}
+
+// data = { top: 10, …, unit: 'px' }, ou null pour retirer le groupe. Les objets vides sont retirés du JSON.
+// state = 'base' (tous les écrans) ou 'hover' (survol). data peut aussi être un nombre (survol : lift, scale, duration).
+function obwpSetStyleGroup(block, group, data, state = 'base') {
+    if (!block.values || Array.isArray(block.values)) block.values = {};
+    const isObject = v => v && typeof v === 'object' && !Array.isArray(v);
+    const style = isObject(block.values.style) ? block.values.style : {};
+    const base = isObject(style[state]) ? style[state] : {};
+    if (data !== null && data !== undefined) base[group] = data;
+    else delete base[group];
+    if (Object.keys(base).length) style[state] = base;
+    else delete style[state];
+    if (Object.keys(style).length) block.values.style = style;
+    else delete block.values.style;
+
+    const JSON = exportPageJSON();
+    refreshSideJSON(JSON);
+    obwpUpdateStyleTabDot(block);
+}
+
+// Quatre cases (côtés ou coins) + cadenas « lier » + unité. Pas de name sur ces champs : ils écrivent
+// eux-mêmes dans values.style (l'événement est arrêté avant l'écouteur du bloc, qui lit les name).
+function obwpBuildBoxControl(block, box) {
+    const row = document.createElement('div');
+    row.className = 'obwp-style-control obwp-box-control';
+    const title = document.createElement('span');
+    title.className = 'obwp-box-title';
+    title.textContent = box.label;
+    const line = document.createElement('div');
+    line.className = 'obwp-box-inputs';
+
+    const saved = obwpGetStyleGroup(block, box.group);
+    const inputs = box.keys.map((key, i) => {
+        const cell = document.createElement('label');
+        cell.className = 'obwp-box-cell';
+        const input = document.createElement('input');
+        input.type = 'number';
+        input.step = 'any';
+        if (box.min !== undefined) input.min = box.min;
+        input.value = (saved[key] !== undefined && saved[key] !== null) ? saved[key] : '';
+        const caption = document.createElement('span');
+        caption.textContent = box.captions[i];
+        cell.append(input, caption);
+        line.appendChild(cell);
+        return input;
+    });
+
+    // Lié par défaut, sauf si les valeurs enregistrées diffèrent
+    let linked = inputs.every(input => input.value === inputs[0].value);
+    const linkBtn = document.createElement('button');
+    linkBtn.type = 'button';
+    linkBtn.className = 'obwp-box-link';
+    const syncLink = () => {
+        linkBtn.classList.toggle('is-active', linked);
+        linkBtn.setAttribute('aria-pressed', linked ? 'true' : 'false');
+        linkBtn.title = linked ? 'Valeurs liées : cliquer pour les régler séparément' : 'Lier les quatre valeurs';
+        linkBtn.innerHTML = '<span class="dashicons dashicons-' + (linked ? 'admin-links' : 'editor-unlink') + '"></span>';
+    };
+    syncLink();
+
+    const unit = document.createElement('select');
+    unit.className = 'obwp-box-unit';
+    unit.title = 'Unité';
+    box.units.forEach(u => unit.add(new Option(u, u)));
+    if (box.units.includes(saved.unit)) unit.value = saved.unit;
+
+    const commit = () => {
+        const data = {};
+        // Réglages du même groupe écrits par un autre contrôle (bordure : style, couleur)
+        const current = obwpGetStyleGroup(block, box.group);
+        (box.extraKeys || []).forEach(key => { if (current[key] !== undefined) data[key] = current[key]; });
+        inputs.forEach((input, i) => {
+            const number = parseFloat(input.value);
+            if (input.value.trim() !== '' && Number.isFinite(number)) data[box.keys[i]] = number;
+        });
+        if (box.keys.some(key => key in data)) data.unit = unit.value;
+        obwpSetStyleGroup(block, box.group, Object.keys(data).length ? data : null);
+    };
+
+    inputs.forEach(input => input.addEventListener('input', (e) => {
+        e.stopPropagation();
+        if (linked) inputs.forEach(other => { if (other !== input) other.value = input.value; });
+        commit();
+    }));
+    unit.addEventListener('input', (e) => {
+        e.stopPropagation();
+        commit();
+    });
+    linkBtn.addEventListener('click', () => {
+        linked = !linked;
+        syncLink();
+        if (linked) {
+            const first = inputs.find(input => input.value.trim() !== '');
+            inputs.forEach(input => { input.value = first ? first.value : ''; });
+            commit();
+        }
+    });
+
+    line.append(linkBtn, unit);
+    row.append(title, line);
+    return row;
+}
+
+// Un écart (config.json "gaps") : une valeur + unité, rangée dans values.style.base sous son nom
+function obwpBuildGapControl(block, gap) {
+    const row = document.createElement('div');
+    row.className = 'obwp-style-control obwp-gap-control';
+    const id = uniqueID('obwp-gap');
+    const label = document.createElement('label');
+    label.htmlFor = id;
+    label.textContent = gap.label || gap.name;
+    const line = document.createElement('div');
+    line.className = 'obwp-box-inputs';
+
+    const saved = obwpGetStyleGroup(block, gap.name);
+    const input = document.createElement('input');
+    input.type = 'number';
+    input.step = 'any';
+    input.min = 0;
+    input.id = id;
+    input.value = (saved.value !== undefined && saved.value !== null) ? saved.value : '';
+    const cell = document.createElement('div');
+    cell.className = 'obwp-box-cell';
+    cell.appendChild(input);
+
+    const unit = document.createElement('select');
+    unit.className = 'obwp-box-unit';
+    unit.title = 'Unité';
+    OBWP_UNITS_SPACING.forEach(u => unit.add(new Option(u, u)));
+    if (OBWP_UNITS_SPACING.includes(saved.unit)) unit.value = saved.unit;
+
+    const commit = (e) => {
+        e.stopPropagation(); // pas de name : on enregistre ici, pas dans l'écouteur du bloc
+        const number = parseFloat(input.value);
+        obwpSetStyleGroup(block, gap.name, (input.value.trim() !== '' && Number.isFinite(number))
+            ? { value: number, unit: unit.value }
+            : null);
+    };
+    input.addEventListener('input', commit);
+    unit.addEventListener('input', commit);
+
+    line.append(cell, unit);
+    row.append(label, line);
+    return row;
+}
+
+// Largeur max du bloc (values.style.base.width) : valeur, unité, alignement. Vide = largeur du thème.
+// content_width (conteneur) : largeur des blocs « contenus » qu'il contient, 1200 px par défaut.
+const OBWP_UNITS_WIDTH = ['px', '%', 'rem', 'em', 'vw'];
+
+function obwpBuildWidthControl(block, name) {
+    const row = document.createElement('div');
+    row.className = 'obwp-style-control obwp-width-control';
+    row.addEventListener('input', (e) => e.stopPropagation()); // pas de name, enregistré ici
+    const id = uniqueID('obwp-width');
+    const label = document.createElement('label');
+    label.htmlFor = id;
+    label.textContent = name === 'width' ? 'Largeur max' : 'Largeur du contenu';
+    const line = document.createElement('div');
+    line.className = 'obwp-box-inputs';
+
+    const saved = obwpGetStyleGroup(block, name);
+    const input = document.createElement('input');
+    input.type = 'number';
+    input.step = 'any';
+    input.min = 0;
+    input.id = id;
+    input.placeholder = name === 'content_width' ? '1200' : '';
+    input.value = (saved.value !== undefined && saved.value !== null) ? saved.value : '';
+    const cell = document.createElement('div');
+    cell.className = 'obwp-box-cell';
+    cell.appendChild(input);
+    const unit = document.createElement('select');
+    unit.className = 'obwp-box-unit';
+    unit.title = 'Unité';
+    OBWP_UNITS_WIDTH.forEach(u => unit.add(new Option(u, u)));
+    if (OBWP_UNITS_WIDTH.includes(saved.unit)) unit.value = saved.unit;
+    line.append(cell, unit);
+
+    let align = ['left', 'center', 'right'].includes(saved.align) ? saved.align : 'center';
+    let alignGroup = null;
+    if (name === 'width') {
+        alignGroup = document.createElement('div');
+        alignGroup.className = 'obwp-segmented obwp-align-group';
+        [['left', 'Gauche', 'editor-alignleft'], ['center', 'Centre', 'editor-aligncenter'], ['right', 'Droite', 'editor-alignright']]
+            .forEach(([value, text, icon]) => {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.dataset.value = value;
+                btn.title = text;
+                btn.setAttribute('aria-label', text);
+                btn.innerHTML = '<span class="dashicons dashicons-' + icon + '"></span>';
+                btn.addEventListener('click', () => { align = value; commit(); });
+                alignGroup.appendChild(btn);
+            });
+        line.appendChild(alignGroup);
+    }
+
+    function sync() {
+        if (!alignGroup) return;
+        alignGroup.querySelectorAll('button').forEach(btn => btn.classList.toggle('is-active', btn.dataset.value === align));
+        alignGroup.hidden = input.value.trim() === '';
+    }
+    function commit() {
+        const number = parseFloat(input.value);
+        const data = (input.value.trim() !== '' && Number.isFinite(number) && number > 0)
+            ? { value: number, unit: unit.value }
+            : null;
+        if (data && name === 'width') data.align = align;
+        obwpSetStyleGroup(block, name, data);
+        sync();
+    }
+    input.addEventListener('input', commit);
+    unit.addEventListener('input', commit);
+    sync();
+
+    row.append(label, line);
+    if (name === 'content_width') {
+        const hint = document.createElement('p');
+        hint.className = 'obwp-style-hint';
+        hint.textContent = 'Largeur des blocs contenus dans ce conteneur (quand il est en pleine largeur). Vide = 1200 px.';
+        row.appendChild(hint);
+    }
+    return row;
+}
+
+// Bascule Normal / Survol en tête d'une section : deux panneaux, un seul visible. Le survol ne propose que
+// ce qui ne bouge pas la mise en page (valeurs dans values.style.hover / values.bg.hover).
+function obwpBuildStateSwitch(normalPane, hoverPane) {
+    const wrap = document.createElement('div');
+    wrap.className = 'obwp-state-switch';
+    const group = document.createElement('div');
+    group.className = 'obwp-segmented obwp-state-tabs';
+    const buttons = [['normal', 'Normal'], ['hover', 'Survol']].map(([state, text]) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.dataset.state = state;
+        btn.textContent = text;
+        btn.addEventListener('click', () => show(state));
+        group.appendChild(btn);
+        return btn;
+    });
+    normalPane.classList.add('obwp-state-pane');
+    hoverPane.classList.add('obwp-state-pane');
+    function show(state) {
+        normalPane.hidden = state !== 'normal';
+        hoverPane.hidden = state !== 'hover';
+        buttons.forEach(btn => btn.classList.toggle('is-active', btn.dataset.state === state));
+    }
+    show('normal');
+    wrap.append(group, normalPane, hoverPane);
+    return wrap;
+}
+
+// Couleur d'aperçu dans l'admin (une couleur du thème en var(--x) n'y existe pas : on prend son "preview")
+function obwpColorPreview(value) {
+    if (typeof value !== 'string') return 'transparent';
+    if (value.startsWith('@')) {
+        const color = php.theme_colors?.[value.slice(1)];
+        if (!color) return 'transparent';
+        return color.preview || (/^#[0-9a-f]{3,6}$/i.test(color.value) ? color.value : '#cccccc');
+    }
+    return value;
+}
+
+// Éditeur de dégradé : couleurs en nombre libre (position en % facultative) + angle.
+// onChange reçoit { angle, stops: [{ color, pos? }] } à chaque modification.
+function obwpBuildGradientEditor(initial, onChange) {
+    const gradient = {
+        angle: Number.isFinite(initial?.angle) ? initial.angle : 90,
+        stops: Array.isArray(initial?.stops) && initial.stops.length >= 2
+            ? initial.stops.map(stop => ({ ...stop }))
+            : [{ color: '#000000' }, { color: '#ffffff' }],
+    };
+    const wrap = document.createElement('div');
+    wrap.className = 'obwp-gradient-editor';
+    const preview = document.createElement('div');
+    preview.className = 'obwp-gradient-preview';
+    const list = document.createElement('div');
+    list.className = 'obwp-gradient-stops';
+    const addBtn = document.createElement('button');
+    addBtn.type = 'button';
+    addBtn.className = 'button button-small';
+    addBtn.textContent = '+ Ajouter une couleur';
+
+    const angleLine = document.createElement('div');
+    angleLine.className = 'obwp-bg-line';
+    const angleLabel = document.createElement('span');
+    angleLabel.className = 'obwp-box-title';
+    angleLabel.textContent = 'Angle';
+    const angle = document.createElement('input');
+    angle.type = 'range';
+    angle.min = 0;
+    angle.max = 360;
+    angle.step = 1;
+    angle.value = gradient.angle;
+    const angleValue = document.createElement('span');
+    angleValue.className = 'obwp-range-value';
+    angleLine.append(angleLabel, angle, angleValue);
+
+    const emit = () => {
+        const css = gradient.stops.map(stop => obwpColorPreview(stop.color) + (Number.isFinite(stop.pos) ? ' ' + stop.pos + '%' : '')).join(', ');
+        preview.style.background = 'linear-gradient(90deg, ' + css + ')';
+        angleValue.textContent = gradient.angle + '°';
+        onChange({ angle: gradient.angle, stops: gradient.stops.map(stop => ({ ...stop })) });
+    };
+
+    function renderStops() {
+        list.innerHTML = '';
+        gradient.stops.forEach((stop, index) => {
+            const row = document.createElement('div');
+            row.className = 'obwp-gradient-stop';
+            const picker = obwpColorPicker(stop.color);
+            picker.addEventListener('input', () => { stop.color = picker.value; emit(); });
+            const pos = document.createElement('input');
+            pos.type = 'number';
+            pos.min = 0;
+            pos.max = 100;
+            pos.step = 1;
+            pos.placeholder = 'auto';
+            pos.title = 'Position en % (vide = répartie automatiquement)';
+            pos.value = Number.isFinite(stop.pos) ? stop.pos : '';
+            pos.addEventListener('input', () => {
+                const number = parseInt(pos.value, 10);
+                if (pos.value.trim() !== '' && Number.isFinite(number)) stop.pos = Math.max(0, Math.min(100, number));
+                else delete stop.pos;
+                emit();
+            });
+            const percent = document.createElement('span');
+            percent.className = 'obwp-range-value';
+            percent.textContent = '%';
+            const remove = document.createElement('button');
+            remove.type = 'button';
+            remove.className = 'obwp-box-link obwp-gradient-remove';
+            remove.title = 'Retirer cette couleur';
+            remove.innerHTML = '<span class="dashicons dashicons-no-alt"></span>';
+            remove.disabled = gradient.stops.length <= 2;
+            remove.addEventListener('click', () => {
+                if (gradient.stops.length <= 2) return;
+                gradient.stops.splice(index, 1);
+                renderStops();
+                emit();
+            });
+            row.append(picker, pos, percent, remove);
+            list.appendChild(row);
+        });
+        addBtn.hidden = gradient.stops.length >= 20; // même limite que le serveur
+    }
+
+    addBtn.addEventListener('click', () => {
+        const last = gradient.stops[gradient.stops.length - 1];
+        gradient.stops.push({ color: last ? last.color : '#ffffff' });
+        renderStops();
+        emit();
+    });
+    angle.addEventListener('input', () => { gradient.angle = parseInt(angle.value, 10) || 0; emit(); });
+
+    renderStops();
+    const css = gradient.stops.map(stop => obwpColorPreview(stop.color) + (Number.isFinite(stop.pos) ? ' ' + stop.pos + '%' : '')).join(', ');
+    preview.style.background = 'linear-gradient(90deg, ' + css + ')';
+    angleValue.textContent = gradient.angle + '°';
+    wrap.append(preview, list, addBtn, angleLine);
+    return wrap;
+}
+
+// Couleur de la bordure : couleur du texte / unie / dégradé (normal), ou inchangée / unie / dégradé (survol).
+// Normal : dans values.style.base.border (avec les épaisseurs) ; survol : values.style.hover.border.
+function obwpBuildBorderColorControl(block, state) {
+    const isHover = state === 'hover';
+    const row = document.createElement('div');
+    row.className = 'obwp-style-control obwp-border-color';
+    row.addEventListener('input', (e) => e.stopPropagation()); // pas de name, enregistré ici
+    const title = document.createElement('span');
+    title.className = 'obwp-box-title';
+    title.textContent = isHover ? 'Couleur de la bordure au survol' : 'Couleur de la bordure';
+
+    const saved = obwpGetStyleGroup(block, 'border', isHover ? 'hover' : 'base');
+    let color = saved.color || '#000000';
+    let gradient = saved.gradient || null;
+    const mode = document.createElement('select');
+    (isHover
+        ? [['', 'Inchangée'], ['solid', 'Couleur unie'], ['gradient', 'Dégradé']]
+        : [['', 'Couleur du texte'], ['solid', 'Couleur unie'], ['gradient', 'Dégradé']]
+    ).forEach(([value, text]) => mode.add(new Option(text, value)));
+    mode.value = saved.gradient ? 'gradient' : (saved.color ? 'solid' : '');
+
+    const picker = obwpColorPicker(color);
+    const pickerLine = document.createElement('div');
+    pickerLine.className = 'obwp-bg-line';
+    pickerLine.appendChild(picker);
+    const editor = obwpBuildGradientEditor(gradient || { stops: [{ color: color }, { color: '#ffffff' }] }, (value) => {
+        gradient = value;
+        save();
+    });
+
+    function save() {
+        const value = mode.value === 'solid' ? { color } : (mode.value === 'gradient' && gradient ? { gradient } : {});
+        if (isHover) {
+            obwpSetStyleGroup(block, 'border', Object.keys(value).length ? value : null, 'hover');
+        } else {
+            const data = Object.assign({}, obwpGetStyleGroup(block, 'border'));
+            delete data.color;
+            delete data.gradient;
+            Object.assign(data, value);
+            obwpSetStyleGroup(block, 'border', Object.keys(data).length ? data : null);
+        }
+        sync();
+    }
+    function sync() {
+        pickerLine.hidden = mode.value !== 'solid';
+        editor.hidden = mode.value !== 'gradient';
+    }
+    mode.addEventListener('input', () => {
+        // Le dégradé part de l'éditeur tel qu'il est affiché (2 couleurs par défaut)
+        if (mode.value === 'gradient' && !gradient) editor.querySelector('input[type="range"]').dispatchEvent(new Event('input'));
+        save();
+    });
+    picker.addEventListener('input', () => { color = picker.value; save(); });
+    sync();
+
+    row.append(title, mode, pickerLine, editor);
+    return row;
+}
+
+// Trait de la bordure (normal seulement) + sa couleur
+function obwpBuildBorderLineControl(block) {
+    const wrap = document.createElement('div');
+    wrap.className = 'obwp-border-line';
+    const row = document.createElement('div');
+    row.className = 'obwp-style-control';
+    row.addEventListener('input', (e) => e.stopPropagation());
+    const label = document.createElement('label');
+    label.textContent = 'Trait';
+    const style = document.createElement('select');
+    style.id = uniqueID('obwp-border-style');
+    label.htmlFor = style.id;
+    [['solid', 'Plein'], ['dashed', 'Tirets'], ['dotted', 'Pointillés'], ['double', 'Double']]
+        .forEach(([value, text]) => style.add(new Option(text, value)));
+    const saved = obwpGetStyleGroup(block, 'border');
+    if (saved.style) style.value = saved.style;
+    style.addEventListener('input', () => {
+        obwpSetStyleGroup(block, 'border', Object.assign({}, obwpGetStyleGroup(block, 'border'), { style: style.value }));
+    });
+    row.append(label, style);
+    wrap.append(row, obwpBuildBorderColorControl(block, 'base'));
+    return wrap;
+}
+
+// Ombre (values.style.base.shadow, ou values.style.hover.shadow au survol), en px
+function obwpBuildShadowControl(block, state = 'base') {
+    const isHover = state === 'hover';
+    const wrap = document.createElement('div');
+    wrap.className = 'obwp-shadow-control';
+    wrap.addEventListener('input', (e) => e.stopPropagation()); // pas de name, enregistré ici
+    // Au survol, les valeurs de départ reprennent l'ombre normale : on ne règle que ce qui change
+    const start = Object.assign({ type: '', x: 0, y: 4, blur: 12, spread: 0, color: '#000000', opacity: 25 },
+        isHover ? obwpGetStyleGroup(block, 'shadow') : {});
+    const data = Object.assign(start, isHover ? { type: '' } : {}, obwpGetStyleGroup(block, 'shadow', state));
+
+    const typeRow = document.createElement('div');
+    typeRow.className = 'obwp-style-control';
+    const typeTitle = document.createElement('span');
+    typeTitle.className = 'obwp-box-title';
+    typeTitle.textContent = isHover ? 'Ombre au survol' : 'Ombre';
+    const typeGroup = document.createElement('div');
+    typeGroup.className = 'obwp-segmented';
+    const types = isHover
+        ? [['', 'Inchangée'], ['none', 'Aucune'], ['outset', 'Extérieure'], ['inset', 'Intérieure']]
+        : [['', 'Aucune'], ['outset', 'Extérieure'], ['inset', 'Intérieure']];
+    const typeButtons = types.map(([value, text]) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.textContent = text;
+        btn.addEventListener('click', () => { data.type = value; save(); });
+        typeGroup.appendChild(btn);
+        return [value, btn];
+    });
+    typeRow.append(typeTitle, typeGroup);
+
+    const options = document.createElement('div');
+    options.className = 'obwp-shadow-options';
+    const numbers = document.createElement('div');
+    numbers.className = 'obwp-box-inputs';
+    [['x', 'Horizontal'], ['y', 'Vertical'], ['blur', 'Flou'], ['spread', 'Étendue']].forEach(([key, caption]) => {
+        const cell = document.createElement('label');
+        cell.className = 'obwp-box-cell';
+        const input = document.createElement('input');
+        input.type = 'number';
+        input.step = 1;
+        if (key === 'blur') input.min = 0;
+        input.value = data[key];
+        input.addEventListener('input', () => { data[key] = parseInt(input.value, 10) || 0; save(); });
+        const text = document.createElement('span');
+        text.textContent = caption;
+        cell.append(input, text);
+        numbers.appendChild(cell);
+    });
+    const px = document.createElement('span');
+    px.className = 'obwp-range-value';
+    px.textContent = 'px';
+    numbers.appendChild(px);
+
+    const colorLine = document.createElement('div');
+    colorLine.className = 'obwp-bg-line';
+    const color = obwpColorPicker(data.color);
+    color.addEventListener('input', () => { data.color = color.value; save(); });
+    const opacity = document.createElement('input');
+    opacity.type = 'range';
+    opacity.min = 0;
+    opacity.max = 100;
+    opacity.step = 1;
+    opacity.value = data.opacity;
+    opacity.title = 'Opacité';
+    const opacityValue = document.createElement('span');
+    opacityValue.className = 'obwp-range-value';
+    opacity.addEventListener('input', () => { data.opacity = parseInt(opacity.value, 10) || 0; save(); });
+    colorLine.append(color, opacity, opacityValue);
+    options.append(numbers, colorLine);
+
+    function sync() {
+        typeButtons.forEach(([value, btn]) => btn.classList.toggle('is-active', value === (data.type || '')));
+        options.hidden = !data.type || data.type === 'none';
+        opacityValue.textContent = data.opacity + ' %';
+    }
+    function save() {
+        let value = null;
+        if (data.type === 'none') value = { type: 'none' };
+        else if (data.type) value = { ...data };
+        obwpSetStyleGroup(block, 'shadow', value, state);
+        sync();
+    }
+    sync();
+    wrap.append(typeRow, options);
+    return wrap;
+}
+
+// Section Survol : durée des transitions et mouvement (values.style.hover : duration, lift, scale)
+function obwpBuildHoverMotionControl(block) {
+    const wrap = document.createElement('div');
+    wrap.className = 'obwp-hover-motion';
+    wrap.addEventListener('input', (e) => e.stopPropagation()); // pas de name, enregistré ici
+    const hover = () => {
+        const value = block.values?.style?.hover;
+        return (value && typeof value === 'object' && !Array.isArray(value)) ? value : {};
+    };
+    const rows = [
+        { key: 'lift', label: 'Soulever', min: -20, max: 40, step: 1, def: 0, suffix: ' px' },
+        { key: 'scale', label: 'Zoom', min: 90, max: 120, step: 1, def: 100, suffix: ' %' },
+        { key: 'duration', label: 'Durée de la transition', min: 0, max: 1500, step: 50, def: 300, suffix: ' ms' },
+    ];
+    rows.forEach(def => {
+        const row = document.createElement('div');
+        row.className = 'obwp-style-control';
+        const label = document.createElement('label');
+        label.textContent = def.label;
+        const line = document.createElement('div');
+        line.className = 'obwp-bg-line';
+        const input = document.createElement('input');
+        input.type = 'range';
+        input.id = uniqueID('obwp-hover');
+        label.htmlFor = input.id;
+        input.min = def.min;
+        input.max = def.max;
+        input.step = def.step;
+        const saved = hover()[def.key];
+        input.value = Number.isFinite(saved) ? saved : def.def;
+        const output = document.createElement('span');
+        output.className = 'obwp-range-value';
+        const reset = document.createElement('button');
+        reset.type = 'button';
+        reset.className = 'button button-small';
+        reset.textContent = 'Par défaut';
+        const sync = () => {
+            output.textContent = input.value + def.suffix;
+            reset.hidden = !Number.isFinite(hover()[def.key]);
+        };
+        input.addEventListener('input', () => {
+            const number = parseInt(input.value, 10);
+            obwpSetStyleGroup(block, def.key, number === def.def && def.key !== 'duration' ? null : number, 'hover');
+            sync();
+        });
+        reset.addEventListener('click', () => {
+            input.value = def.def;
+            obwpSetStyleGroup(block, def.key, null, 'hover');
+            sync();
+        });
+        sync();
+        line.append(input, output, reset);
+        row.append(label, line);
+        wrap.appendChild(row);
+    });
+    const hint = document.createElement('p');
+    hint.className = 'obwp-style-hint';
+    hint.textContent = 'Les couleurs, ombres et fond au survol se règlent dans leurs sections (bascule Normal / Survol).';
+    wrap.appendChild(hint);
+    return wrap;
+}
+
+// ---- Fond du conteneur (values.bg) : couleur, image (ID d'attachement), overlay, flou, motif ----
+// Nettoyé à la sauvegarde et rendu côté PHP (obwp_sanitize_block_bg(), obwp_bg_html(), obwp_bg_css()).
+function obwpBuildBackgroundControl(block) {
+    const isObject = v => v && typeof v === 'object' && !Array.isArray(v);
+    const bg = isObject(block.values?.bg) ? structuredClone(block.values.bg) : {};
+    const wrap = document.createElement('div');
+    wrap.className = 'obwp-bg-control';
+
+    // Pas de name sur ces champs : on enregistre ici, l'écouteur du bloc ne doit pas les voir
+    wrap.addEventListener('input', (e) => e.stopPropagation());
+
+    const save = () => {
+        if (!bg.image) { delete bg.size; delete bg.position; delete bg.blur; }
+        if (!bg.blur) delete bg.blur;
+        if (!bg.overlay_opacity) { delete bg.overlay; delete bg.overlay_opacity; }
+        if (!bg.color) delete bg.color;
+        if (!bg.pattern || !bg.pattern.type) delete bg.pattern;
+        if (!block.values || Array.isArray(block.values)) block.values = {};
+        if (Object.keys(bg).length) block.values.bg = structuredClone(bg);
+        else delete block.values.bg;
+        const JSON = exportPageJSON();
+        refreshSideJSON(JSON);
+        obwpUpdateStyleTabDot(block);
+        syncVisibility();
+    };
+
+    const field = (labelText, control, extra) => {
+        const row = document.createElement('div');
+        row.className = 'obwp-style-control';
+        const label = document.createElement('label');
+        label.textContent = labelText;
+        if (control.id) label.htmlFor = control.id;
+        const line = document.createElement('div');
+        line.className = 'obwp-bg-line';
+        line.append(control, ...(extra || []));
+        row.append(label, line);
+        return row;
+    };
+    const range = (min, max, value, suffix) => {
+        const input = document.createElement('input');
+        input.type = 'range';
+        input.min = min;
+        input.max = max;
+        input.step = 1;
+        input.value = value;
+        input.id = uniqueID('obwp-range');
+        const output = document.createElement('span');
+        output.className = 'obwp-range-value';
+        const sync = () => { output.textContent = input.value + suffix; };
+        sync();
+        input.addEventListener('input', sync);
+        input.addEventListener('obwp-sync', sync); // valeur changée par le code
+        return { input, output };
+    };
+    const color = (value) => obwpColorPicker(value); // couleurs du thème + couleur libre
+    const select = (options, value) => {
+        const el = document.createElement('select');
+        el.id = uniqueID('obwp-select');
+        options.forEach(([val, text]) => el.add(new Option(text, val)));
+        if (options.some(([val]) => val === value)) el.value = value;
+        return el;
+    };
+    const smallButton = (text) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'button button-small';
+        btn.textContent = text;
+        return btn;
+    };
+    const group = (title) => {
+        const el = document.createElement('div');
+        el.className = 'obwp-bg-group';
+        const heading = document.createElement('span');
+        heading.className = 'obwp-box-title';
+        heading.textContent = title;
+        el.appendChild(heading);
+        wrap.appendChild(el);
+        return el;
+    };
+
+    // Couleur de fond
+    const colorGroup = group('Couleur');
+    const bgColor = color(bg.color || '#ffffff');
+    const bgColorClear = smallButton('Aucune');
+    bgColor.addEventListener('input', () => { bg.color = bgColor.value; save(); });
+    bgColorClear.addEventListener('click', () => { delete bg.color; save(); });
+    colorGroup.appendChild(field('Couleur de fond', bgColor, [bgColorClear]));
+
+    // Image
+    const imageGroup = group('Image');
+    const preview = document.createElement('div');
+    preview.className = 'obwp-bg-preview';
+    const chooseBtn = smallButton('Choisir une image');
+    const removeBtn = smallButton('Retirer');
+    const imageLine = document.createElement('div');
+    imageLine.className = 'obwp-bg-line';
+    imageLine.append(preview, chooseBtn, removeBtn);
+    imageGroup.appendChild(imageLine);
+
+    const showPreview = (url) => {
+        preview.innerHTML = '';
+        if (!url) return;
+        const img = document.createElement('img');
+        img.src = url;
+        img.alt = '';
+        preview.appendChild(img);
+    };
+    if (bg.image && window.wp?.media?.attachment) {
+        const attachment = wp.media.attachment(bg.image);
+        attachment.fetch().then(() => {
+            const data = attachment.toJSON();
+            showPreview(data.sizes?.thumbnail?.url || data.url);
+        });
+    }
+    chooseBtn.addEventListener('click', () => {
+        if (!window.wp?.media) return;
+        const frame = wp.media({
+            title: 'Image de fond',
+            button: { text: 'Utiliser cette image' },
+            library: { type: 'image' },
+            multiple: false,
+        });
+        frame.on('open', () => {
+            if (!bg.image) return;
+            const attachment = wp.media.attachment(bg.image);
+            attachment.fetch();
+            frame.state().get('selection').add(attachment);
+        });
+        frame.on('select', () => {
+            const data = frame.state().get('selection').first().toJSON();
+            bg.image = data.id;
+            showPreview(data.sizes?.thumbnail?.url || data.url);
+            save();
+        });
+        frame.open();
+    });
+    removeBtn.addEventListener('click', () => { delete bg.image; showPreview(''); save(); });
+
+    const imageOptions = document.createElement('div');
+    imageOptions.className = 'obwp-bg-image-options';
+    const size = select([['cover', 'Couvrir'], ['contain', 'Contenir'], ['auto', 'Taille réelle']], bg.size || 'cover');
+    size.addEventListener('input', () => { bg.size = size.value; save(); });
+    const position = select([['center', 'Centre'], ['top', 'Haut'], ['bottom', 'Bas'], ['left', 'Gauche'], ['right', 'Droite']], bg.position || 'center');
+    position.addEventListener('input', () => { bg.position = position.value; save(); });
+    const blur = range(0, 40, bg.blur || 0, ' px');
+    blur.input.addEventListener('input', () => { bg.blur = parseInt(blur.input.value, 10) || 0; save(); });
+    imageOptions.append(
+        field('Taille', size),
+        field('Position', position),
+        field('Flou', blur.input, [blur.output]),
+    );
+    imageGroup.appendChild(imageOptions);
+
+    // Overlay
+    const overlayGroup = group('Overlay');
+    const overlayColor = color(bg.overlay || '#000000');
+    const overlayOpacity = range(0, 100, bg.overlay_opacity || 0, ' %');
+    overlayColor.addEventListener('input', () => { bg.overlay = overlayColor.value; save(); });
+    overlayOpacity.input.addEventListener('input', () => {
+        bg.overlay_opacity = parseInt(overlayOpacity.input.value, 10) || 0;
+        bg.overlay = overlayColor.value;
+        save();
+    });
+    overlayGroup.append(field('Couleur', overlayColor), field('Opacité', overlayOpacity.input, [overlayOpacity.output]));
+
+    // Motif (liste venant de PHP : obwp_get_bg_patterns(), filtrable)
+    const patternGroup = group('Motif');
+    const patterns = (php.bg_patterns && typeof php.bg_patterns === 'object') ? php.bg_patterns : {};
+    const pattern = isObject(bg.pattern) ? bg.pattern : {};
+    const patternType = select([['', 'Aucun'], ...Object.entries(patterns)], pattern.type || '');
+    const patternColor = color(pattern.color || '#000000');
+    const patternOpacity = range(0, 100, pattern.opacity ?? 20, ' %');
+    const patternSize = range(2, 200, pattern.size ?? 16, ' px');
+    const savePattern = () => {
+        bg.pattern = patternType.value ? {
+            type: patternType.value,
+            color: patternColor.value,
+            opacity: parseInt(patternOpacity.input.value, 10) || 0,
+            size: parseInt(patternSize.input.value, 10) || 16,
+        } : null;
+        save();
+    };
+    [patternType, patternColor, patternOpacity.input, patternSize.input].forEach(el => el.addEventListener('input', savePattern));
+    const patternOptions = document.createElement('div');
+    patternOptions.className = 'obwp-bg-pattern-options';
+    patternOptions.append(
+        field('Couleur', patternColor),
+        field('Opacité', patternOpacity.input, [patternOpacity.output]),
+        field('Taille', patternSize.input, [patternSize.output]),
+    );
+    patternGroup.append(field('Type', patternType), patternOptions);
+
+    // Options affichées seulement quand elles servent
+    function syncVisibility() {
+        bgColorClear.hidden = !bg.color;
+        bgColor.classList.toggle('obwp-color-unset', !bg.color);
+        removeBtn.hidden = !bg.image;
+        chooseBtn.textContent = bg.image ? 'Changer d\'image' : 'Choisir une image';
+        imageOptions.hidden = !bg.image;
+        patternOptions.hidden = !patternType.value;
+        if (typeof syncHover === 'function') syncHover();
+    }
+
+    // ---- Survol (values.bg.hover) : seules les valeurs réglées changent, les autres restent comme en normal ----
+    const hoverPane = document.createElement('div');
+    hoverPane.className = 'obwp-bg-control';
+    hoverPane.addEventListener('input', (e) => e.stopPropagation());
+    const hover = () => (bg.hover = isObject(bg.hover) ? bg.hover : {});
+    const saveHover = () => {
+        if (bg.hover && !Object.keys(bg.hover).length) delete bg.hover;
+        save();
+    };
+    const hoverGroup = (title) => {
+        const el = group(title);
+        hoverPane.appendChild(el); // group() l'a mis dans le panneau normal : on le déplace
+        return el;
+    };
+    const resetButton = (onClick) => {
+        const btn = smallButton('Comme normal');
+        btn.title = 'Garder la valeur normale au survol';
+        btn.addEventListener('click', onClick);
+        return btn;
+    };
+
+    // Couleur
+    const hColorGroup = hoverGroup('Couleur');
+    const hColor = color(bg.hover?.color || bg.color || '#ffffff');
+    const hColorReset = resetButton(() => { delete hover().color; saveHover(); });
+    hColor.addEventListener('input', () => { hover().color = hColor.value; saveHover(); });
+    hColorGroup.appendChild(field('Couleur de fond', hColor, [hColorReset]));
+
+    // Overlay
+    const hOverlayGroup = hoverGroup('Overlay');
+    const hOverlayColor = color(bg.hover?.overlay || bg.overlay || '#000000');
+    const hOverlayOpacity = range(0, 100, bg.hover?.overlay_opacity ?? bg.overlay_opacity ?? 0, ' %');
+    const hOverlayReset = resetButton(() => { delete hover().overlay; delete hover().overlay_opacity; saveHover(); });
+    const saveOverlay = () => {
+        hover().overlay = hOverlayColor.value;
+        hover().overlay_opacity = parseInt(hOverlayOpacity.input.value, 10) || 0;
+        saveHover();
+    };
+    hOverlayColor.addEventListener('input', saveOverlay);
+    hOverlayOpacity.input.addEventListener('input', saveOverlay);
+    hOverlayGroup.append(field('Couleur', hOverlayColor), field('Opacité', hOverlayOpacity.input, [hOverlayOpacity.output, hOverlayReset]));
+
+    // Image : zoom et flou
+    const hImageGroup = hoverGroup('Image');
+    const hZoom = range(100, 150, bg.hover?.zoom ?? 100, ' %');
+    hZoom.input.addEventListener('input', () => {
+        const value = parseInt(hZoom.input.value, 10) || 100;
+        if (value === 100) delete hover().zoom;
+        else hover().zoom = value;
+        saveHover();
+    });
+    const hBlur = range(0, 40, bg.hover?.blur ?? bg.blur ?? 0, ' px');
+    const hBlurReset = resetButton(() => { delete hover().blur; saveHover(); });
+    hBlur.input.addEventListener('input', () => { hover().blur = parseInt(hBlur.input.value, 10) || 0; saveHover(); });
+    hImageGroup.append(field('Zoom', hZoom.input, [hZoom.output]), field('Flou', hBlur.input, [hBlur.output, hBlurReset]));
+
+    // « Inchangé » grisé : la valeur affichée est la valeur normale
+    function syncHover() {
+        const h = isObject(bg.hover) ? bg.hover : {};
+        hColorReset.hidden = !h.color;
+        hColor.classList.toggle('obwp-color-unset', !h.color);
+        hOverlayReset.hidden = h.overlay_opacity === undefined;
+        hOverlayGroup.classList.toggle('obwp-hover-unset', h.overlay_opacity === undefined);
+        hBlurReset.hidden = h.blur === undefined;
+        hImageGroup.hidden = !bg.image;
+        if (h.color === undefined) hColor.value = bg.color || '#ffffff';
+        if (h.overlay_opacity === undefined) {
+            hOverlayOpacity.input.value = bg.overlay_opacity || 0;
+            hOverlayOpacity.input.dispatchEvent(new Event('obwp-sync'));
+        }
+        if (h.blur === undefined) {
+            hBlur.input.value = bg.blur || 0;
+            hBlur.input.dispatchEvent(new Event('obwp-sync'));
+        }
+    }
+    syncVisibility();
+    const outer = obwpBuildStateSwitch(wrap, hoverPane);
+    outer.addEventListener('input', (e) => e.stopPropagation());
+    return outer;
+}
+
+// CodeMirror de WordPress (wp.codeEditor) sur la zone de texte du CSS perso. Sans réglages
+// (coloration syntaxique désactivée dans le profil), la zone de texte reste telle quelle.
+function obwpInitCssEditor(block, textarea) {
+    if (textarea.dataset.codeEditor || !window.obwpCodeEditorSettings || !window.wp?.codeEditor) return;
+    textarea.dataset.codeEditor = '1';
+    const settings = JSON.parse(JSON.stringify(window.obwpCodeEditorSettings));
+    settings.codemirror = Object.assign({}, settings.codemirror, {
+        indentUnit: 4,
+        tabSize: 4,
+        indentWithTabs: false,
+        lineWrapping: true,
+        viewportMargin: Infinity, // hauteur qui suit le contenu (bornée en CSS)
+    });
+    const editor = wp.codeEditor.initialize(textarea, settings);
+    const cm = editor.codemirror;
+    // La zone de texte reste la source : l'écouteur du bloc lit son name (custom_css) à chaque modification
+    cm.on('change', () => {
+        textarea.value = cm.getValue();
+        textarea.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    block.cssEditors = block.cssEditors || [];
+    block.cssEditors.push(cm);
+    cm.refresh();
+}
+
+function obwpSyncSegmented(group, checked) {
+    group.querySelectorAll('button').forEach(btn => {
+        const active = (btn.dataset.value === '1') === !!checked;
+        btn.classList.toggle('is-active', active);
+        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    });
+}
+
+// Construit l'onglet Style (au premier clic) et y met les valeurs enregistrées
+function obwpBuildStylePane(block) {
+    const pane = document.createElement('div');
+    pane.className = 'obwp-pane obwp-pane-style';
+
+    block.styleSections.forEach((section, index) => {
+        const details = document.createElement('details');
+        details.className = 'obwp-style-section';
+        details.dataset.section = section.key;
+        if (index === 0) {
+            details.open = true;
+            details.dataset.initialOpen = '1'; // son événement toggle (asynchrone) ne doit refermer aucune section
+        }
+        const summary = document.createElement('summary');
+        summary.textContent = section.label;
+        const body = document.createElement('div');
+        body.className = 'obwp-style-section-body';
+        details.append(summary, body);
+
+        section.fields.forEach(name => {
+            const { row, field } = obwpBuildStyleControl(block, name);
+            if (!field) return;
+            body.appendChild(row);
+
+            const value = readFieldValue(block.values?.[name], isFieldStatic(block, name, field));
+            if (field.type === 'checkbox') {
+                field.checked = value === true;
+            } else if (value !== '' && value !== null && value !== undefined) {
+                field.value = value;
+            }
+            const group = row.querySelector('.obwp-segmented');
+            if (group) obwpSyncSegmented(group, field.checked);
+
+            // Champ connu du bloc, comme ceux du admin.php (relu au changement de langue par setValues())
+            const target = (block.option_fields && !Array.isArray(block.option_fields) && name in block.option_fields)
+                ? block.option_fields : block.fields;
+            if (target && !Array.isArray(target)) target[name] = field;
+        });
+
+        (section.widths || []).forEach(name => body.appendChild(obwpBuildWidthControl(block, name)));
+        // Section avec bascule Normal / Survol : les réglages normaux vont dans le premier panneau
+        let target = body;
+        let hoverPane = null;
+        if (section.hoverable) {
+            target = document.createElement('div');
+            hoverPane = document.createElement('div');
+            body.appendChild(obwpBuildStateSwitch(target, hoverPane));
+        }
+        (section.boxes || []).forEach(box => target.appendChild(obwpBuildBoxControl(block, box)));
+        if (section.borderLine) target.appendChild(obwpBuildBorderLineControl(block));
+        if (section.shadow) target.appendChild(obwpBuildShadowControl(block));
+        if (hoverPane) {
+            if (section.borderLine) hoverPane.appendChild(obwpBuildBorderColorControl(block, 'hover'));
+            if (section.shadow) hoverPane.appendChild(obwpBuildShadowControl(block, 'hover'));
+        }
+        if (section.hoverMotion) body.appendChild(obwpBuildHoverMotionControl(block));
+        // CSS perso : CodeMirror créé à l'ouverture de la section (et une fois l'onglet visible)
+        const cssField = body.querySelector('textarea[name="custom_css"]');
+        if (cssField) {
+            const initCss = () => {
+                if (details.open && block.stylePane && !block.stylePane.hidden) obwpInitCssEditor(block, cssField);
+            };
+            details.addEventListener('toggle', initCss);
+            block.initCssEditor = initCss;
+        }
+        (section.gaps || []).forEach(gap => body.appendChild(obwpBuildGapControl(block, gap)));
+        if (section.background) body.appendChild(obwpBuildBackgroundControl(block));
+        if (section.boxes || section.gaps || (section.widths && section.widths.length)) {
+            const hint = document.createElement('p');
+            hint.className = 'obwp-style-hint';
+            hint.textContent = 'Case vide = valeur du thème.';
+            target.appendChild(hint); // sous les réglages normaux (bascule Normal / Survol)
+        }
+
+        // Une seule section ouverte à la fois
+        details.addEventListener('toggle', () => {
+            if (details.dataset.initialOpen) {
+                delete details.dataset.initialOpen;
+                return;
+            }
+            if (!details.open) return;
+            pane.querySelectorAll(':scope > details.obwp-style-section[open]').forEach(other => {
+                if (other !== details) other.open = false;
+            });
+        });
+        pane.appendChild(details);
+    });
+
+    // Pastille de l'onglet : après l'enregistrement de la valeur par l'écouteur du bloc
+    pane.addEventListener('input', () => setTimeout(() => obwpUpdateStyleTabDot(block), 0));
+    return pane;
+}
+
+function obwpShowBlockTab(block, tab) {
+    if (tab === 'style' && !block.stylePane) {
+        block.stylePane = obwpBuildStylePane(block);
+        block.stylePane.hidden = true;
+        block.contentPane.after(block.stylePane);
+    }
+    block.contentPane.hidden = tab !== 'content';
+    if (block.stylePane) block.stylePane.hidden = tab !== 'style';
+    if (tab === 'style') {
+        if (block.initCssEditor) block.initCssEditor();
+        // CodeMirror mesure mal quand il était caché : on le recalcule à l'affichage
+        (block.cssEditors || []).forEach(cm => cm.refresh());
+    }
+    block.tabsBar.querySelectorAll('.obwp-tab').forEach(btn => {
+        const active = btn.dataset.tab === tab;
+        btn.classList.toggle('is-active', active);
+        btn.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+}
+
+// Appelé au rendu du bloc, avant setFieldsElements() : la Disposition doit déjà être là pour être remplie
+function obwpSetupBlockTabs(block, root) {
+    if (block.unknown) return;
+    block.legacyStyleFields = obwpRemoveLegacyStyleFields(root);
+
+    // Où se trouvent les champs : le corps du bloc, sinon le bloc lui-même (conteneur), sinon tout le HTML (Maps)
+    const admin = root.querySelector(':scope > .obwp-block-admin');
+    const host = admin ? (admin.querySelector(':scope > .obwp-block-body') || admin) : root;
+    const header = admin ? admin.querySelector(':scope > .obwp-block-header') : null;
+
+    const content = document.createElement('div');
+    content.className = 'obwp-pane obwp-pane-content';
+    Array.from(host.childNodes).forEach(node => {
+        if (node !== header) content.appendChild(node);
+    });
+    const layoutField = obwpBuildLayoutField(block);
+    if (layoutField) content.prepend(layoutField);
+    host.appendChild(content);
+    block.contentPane = content;
+
+    block.styleSections = obwpStyleSections(block);
+    if (!block.styleSections.length) return; // rien à régler pour cet utilisateur : pas d'onglets
+
+    const bar = document.createElement('div');
+    bar.className = 'obwp-tabs';
+    bar.setAttribute('role', 'tablist');
+    [['content', 'Contenu'], ['style', 'Style']].forEach(([tab, text]) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'obwp-tab';
+        btn.dataset.tab = tab;
+        btn.setAttribute('role', 'tab');
+        btn.textContent = text;
+        btn.addEventListener('click', () => obwpShowBlockTab(block, tab));
+        bar.appendChild(btn);
+        if (tab === 'style') block.styleTabBtn = btn;
+    });
+    host.insertBefore(bar, content);
+    block.tabsBar = bar;
+    obwpShowBlockTab(block, 'content');
+    obwpUpdateStyleTabDot(block);
 }
 
 function renderBlock(blockInstance) {
@@ -1960,9 +3301,11 @@ function renderBlock(blockInstance) {
 
     // Inject HTML
     singleBlockContainer.insertAdjacentHTML('beforeend', blockInstance.html);
-    obwpSetupCustomCssField(singleBlockContainer);
+    // Onglets Contenu / Style, Disposition (et retrait des anciens champs système d'un admin.php enfant)
+    obwpSetupBlockTabs(blockInstance, singleBlockContainer);
 
-    // Options avancées masquées sans la capacité obwp_advanced_options (aussi vérifié à la sauvegarde)
+    // Ce qui reste des anciens cadres d'options dans un admin.php enfant : masqué sans la capacité
+    // obwp_advanced_options, comme avant (aussi vérifié à la sauvegarde)
     if (!canAdvancedOptions) {
         const advancedOptions = singleBlockContainer.querySelectorAll('.obwp-advanced-options');
         for (const el of advancedOptions) {

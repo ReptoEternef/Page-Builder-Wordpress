@@ -34,11 +34,5 @@
             </div>
         </div>
 
-        <?php if (in_array('custom_css', $this->fields)): ?>
-        <div class="obwp-advanced-options">
-            <input type="text" name="custom_css" data-field-trad="notrad" placeholder="Custom CSS" class="obwp-input-full">
-        </div>
-        <?php endif; ?>
-
     </div>
 </div>

@@ -5,16 +5,6 @@
     
     <div class="obwp-block-body">
 
-        <!-- Options système (layouts, contexte couleur, etc.) -->
-        <?php if (!empty($this->layouts) || in_array('color_context', $this->fields)): ?>
-        <div class="obwp-system-options for-admin">
-            <?php 
-            obwp_dropdown($this, 'layout');
-            obwp_dropdown($this, 'color_context');
-            ?>
-        </div>
-        <?php endif; ?>
-        
         <!-- Champs de contenu principal -->
         <div class="obwp-content-fields">
             <label for="">Instagram</label>
@@ -36,23 +26,7 @@
                 <div class="preview-container"></div>
             </div>
         <?php endif; ?>
-        
-        <!-- Custom CSS (toujours en dernier) -->
-        <?php if (in_array('custom_css', $this->fields)): ?>
-        <div class="obwp-advanced-options">
-            <textarea name="custom_css" id="" cols="30" rows="5" placeholder="Custom CSS"></textarea>
-        </div>
-        <?php endif; ?>
-        
-        <!-- Full Width Option -->
-        <?php if (in_array('full-width', $this->fields)): ?>
-        <div class="obwp-full-width-option">
-            <label class="obwp-checkbox-label">
-                <input type="checkbox" name="full-width">
-                <span class="prevent-select change-cursor">Pleine largeur</span>
-            </label>
-        </div>
-        <?php endif; ?>
+
     </div>
 </div>
 

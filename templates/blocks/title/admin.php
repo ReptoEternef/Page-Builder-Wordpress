@@ -5,8 +5,6 @@
     
     <div class="obwp-block-body">
 
-        <?php include_block_options('top_default', true, false, $this); ?>
-        
         <!-- Champs de contenu principal -->
         <div class="obwp-content-fields">
             <b>Titre</b>
@@ -14,8 +12,6 @@
             <b>Sous-titre</b>
             <textarea class="wysiwyg-h3" name="subtitle" rows="1"></textarea>
         </div>
-
-        <?php include_block_options('bottom_default', false, true, $this) ?>
     </div>
 </div>
 

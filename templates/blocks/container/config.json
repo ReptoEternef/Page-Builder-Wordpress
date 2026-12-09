@@ -13,11 +13,13 @@
         { "name": "css_classes", "trad": false },
         "layout",
         "children",
-        "full-width",
-        { "name": "textured", "trad": false }
+        "full-width"
     ],
     "layouts" : [
         "vertical",
         "horizontal"
+    ],
+    "gaps" : [
+        { "name": "gap", "label": "Gap entre les blocs", "mode": "flex", "selector": "&" }
     ]
 }

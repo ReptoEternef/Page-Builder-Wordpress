@@ -118,7 +118,7 @@ html {
 }
 
 .contained {
-    max-width: 1200px;  /* largeur max du contenu */
+    max-width: var(--obwp-content-width, 1200px);  /* largeur max du contenu (réglable par conteneur : onglet Style > Largeur) */
     margin: 0 auto;     /* centre horizontalement */
     padding: 70px 1.5rem;  /* espace de respiration sur les côtés */
 }
@@ -144,7 +144,7 @@ html {
 
 @media (max-width: 1250px) {
     .contained {
-        max-width: 92vw;
+        max-width: min(var(--obwp-content-width, 1200px), 92vw);
         padding-left: 0;
         padding-right: 0;
     }
@@ -257,4 +257,42 @@ html {
 @keyframes pulse {
     0%, 100% { transform: scale(1); }
     50%       { transform: scale(1.04); }
+}
+
+/* ------- FOND DU CONTENEUR (onglet Style, calque posé par obwp_bg_html()) ------- */
+/* Couleur, image, overlay et motif : réglés par le CSS généré (obwp_bg_css(), includes/block-style.php) */
+
+.obwp-has-bg {
+    position: relative;
+    isolation: isolate; /* le calque à z-index -1 reste derrière le contenu, devant le fond du parent */
+}
+
+.obwp-bg {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    overflow: hidden;
+    border-radius: inherit;
+    pointer-events: none;
+}
+
+.obwp-bg__img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    object-fit: cover;
+}
+
+/* Overlay (couleur + opacité) puis motif, au-dessus de l'image */
+.obwp-bg::before,
+.obwp-bg::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+}
+.obwp-bg::after {
+    z-index: 2;
 }

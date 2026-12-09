@@ -13,21 +13,5 @@
             </p>
         </div>
 
-        <!-- Custom CSS (toujours en dernier) -->
-        <?php if (in_array('custom_css', $this->fields)): ?>
-        <div class="obwp-advanced-options">
-            <input type="text" name="custom_css" placeholder="Custom CSS" class="obwp-input-full">
-        </div>
-        <?php endif; ?>
-
-        <!-- Full Width Option -->
-        <?php if (in_array('full-width', $this->fields)): ?>
-        <div class="obwp-full-width-option">
-            <label class="obwp-checkbox-label">
-                <input type="checkbox" name="full-width">
-                <span class="prevent-select change-cursor">Pleine largeur</span>
-            </label>
-        </div>
-        <?php endif; ?>
     </div>
 </div>

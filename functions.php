@@ -13,6 +13,10 @@
 //                                                          0. Fonctions utilitaires / helpers
 //=============================================================================================================================================================
 
+// Onglet Style des blocs : écarts déclarés dans config.json, nettoyage de values.style, CSS généré
+// (chargé avant la bibliothèque de blocs, qui lit les "gaps")
+require_once get_template_directory() . '/includes/block-style.php';
+
 // Get a list of all blocks and make class instances so they can be used in page editor
 function obwp_get_library() {
     $blocks_library = [];
@@ -84,6 +88,10 @@ function obwp_set_block_picker_info($block, $block_folder, $block_name) {
         }
         if (!$block->layout_icons && !empty($config['layout_icons']) && is_array($config['layout_icons'])) {
             $block->layout_icons = array_filter($config['layout_icons'], 'is_string');
+        }
+        // Écarts de l'onglet Style (includes/block-style.php)
+        if (!$block->gaps && !empty($config['gaps']) && is_array($config['gaps'])) {
+            $block->gaps = obwp_normalize_gaps($config['gaps']);
         }
     }
 
@@ -628,6 +636,14 @@ add_action('admin_enqueue_scripts', function($hook) {
         global $page_builder_script;
         $page_builder_script = load_child_then_parent('page-builder.js', 'page-builder-js');
 
+        // CodeMirror de WordPress pour le CSS perso (onglet Style) : réglages passés au JS, un éditeur n'est créé
+        // qu'à l'ouverture de la section. false si l'utilisateur a désactivé la coloration syntaxique dans son profil
+        // (on garde alors la zone de texte).
+        $obwp_code_editor = wp_enqueue_code_editor(['type' => 'text/css']);
+        if ($page_builder_script) {
+            wp_add_inline_script($page_builder_script, 'window.obwpCodeEditorSettings = ' . wp_json_encode($obwp_code_editor) . ';', 'before');
+        }
+
 /*         wp_enqueue_script(
             'page-builder-js',
             get_template_directory_uri() . '/assets/js/page-builder.js',
@@ -844,9 +860,9 @@ add_filter('user_has_cap', function($allcaps, $caps, $args, $user) {
     return $allcaps;
 }, 10, 4);
 
-// Champs réservés à obwp_advanced_options (ceux des blocs .obwp-advanced-options des admin.php)
+// Champs réservés à obwp_advanced_options (CSS perso, classes, et réglages de l'onglet Style : values.style)
 function obwp_get_advanced_fields() {
-    return apply_filters('obwp_advanced_fields', ['custom_css', 'css_classes']);
+    return apply_filters('obwp_advanced_fields', ['custom_css', 'css_classes', 'style']);
 }
 
 function obwp_index_blocks_by_id(array $blocks, array &$index = []): array {
@@ -872,7 +888,7 @@ function obwp_index_blocks_by_id(array $blocks, array &$index = []): array {
 // Filtrable pour un bloc de thème enfant.
 function obwp_get_layout_fields(): array {
     return apply_filters('obwp_layout_fields', [
-        'container' => ['layout', 'full-width', 'textured'],
+        'container' => ['layout', 'full-width', 'bg'],
     ]);
 }
 
@@ -965,6 +981,8 @@ add_action('save_post', function($post_id) {
         if (json_last_error() === JSON_ERROR_NONE && is_array($decoded)) {
             // Droits du builder (structure, options avancées) appliqués côté serveur
             $decoded = obwp_enforce_builder_caps($decoded, obwp_get_blocks_in_page($post_id));
+            // Réglages de l'onglet Style : nombres et unités autorisés seulement (includes/block-style.php)
+            $decoded = obwp_sanitize_blocks_style($decoded);
             // Encode proprement le JSON, en laissant json_encode gérer les guillemets et apostrophes
             $blocks_json = json_encode($decoded, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
         } else {

@@ -54,6 +54,8 @@ function render_block_context($block, $availableBlocks) {
         'id' => $block['id'] ?? null,
         'children' => $renderedChildren,
         'options'  => $instance->options ?? [],
+        // Calque de fond du conteneur (image, overlay, flou, motif), vide sinon
+        'bg_html'  => $type === 'container' ? obwp_bg_html($block) : '',
     ];
 }
 
@@ -61,6 +63,9 @@ function collect_blocks_css($blocks) {
     $all_css = '';
     foreach ($blocks as $block) {
         if (!empty($block['hidden'])) continue; // bloc masqué : ni lui ni ses enfants
+        // Onglet Style (espacements, arrondi), avant le CSS perso pour qu'il garde le dernier mot
+        $all_css .= obwp_block_style_css($block);
+        if (($block['type'] ?? '') === 'container') $all_css .= obwp_bg_css($block);
         if (!empty($block['values']['custom_css'])) {
             $id = $block['id'];
             $css = str_replace('##', '#' . $id, $block['values']['custom_css']);

@@ -21,6 +21,8 @@ abstract class OBWP_Block {
     public string $icon = '';
     // Icône selon la disposition (config.json : "layout_icons": { "horizontal": "columns" }), sinon $icon
     public array $layout_icons = [];
+    // Écarts réglables dans l'onglet Style (config.json : "gaps", voir obwp_normalize_gaps())
+    public array $gaps = [];
     // Bloc technique (config.json : "technique": true) : caché sans le droit « Blocs techniques »
     public bool $technique = false;
 

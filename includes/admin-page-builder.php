@@ -55,6 +55,10 @@ function render_admin_UI($post) {
         'can_advanced_options' => current_user_can('obwp_advanced_options'),
         'can_container_layout' => current_user_can('obwp_container_layout'),
         'can_technical_blocks' => current_user_can('obwp_technical_blocks'),
+        // Motifs de fond du conteneur (onglet Style), clé => libellé
+        'bg_patterns' => array_map(fn($pattern) => (string) ($pattern['label'] ?? ''), obwp_get_bg_patterns()),
+        // Couleurs du thème proposées dans les réglages de couleur (filtre obwp_theme_colors, vide par défaut)
+        'theme_colors' => obwp_get_theme_colors(),
     ]);
 
     // RENDER ADMIN

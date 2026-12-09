@@ -874,7 +874,7 @@ html.obwp-dark #_page_blocks .obwp-input-with-unit select {
 }
 
 /* Boutons (Ajouter un bloc, boutons des conteneurs et des champs ajoutés, boutons WordPress) */
-html.obwp-dark #_page_blocks button:not(.obwp-inserter-btn, .obwp-duplicate-btn, .obwp-rename-btn, .obwp-visibility-btn, .handle-order-higher, .handle-order-lower, .handlediv, .mce-container button),
+html.obwp-dark #_page_blocks button:not(.obwp-inserter-btn, .obwp-duplicate-btn, .obwp-rename-btn, .obwp-visibility-btn, .obwp-tab, .obwp-segmented button, .obwp-box-link, .obwp-swatch, .handle-order-higher, .handle-order-lower, .handlediv, .mce-container button),
 html.obwp-dark #_page_blocks .button,
 html.obwp-dark .obwp-dialog .button:not(.obwp-dialog-confirm) {
     background: var(--obwp-surface-2);
@@ -882,7 +882,7 @@ html.obwp-dark .obwp-dialog .button:not(.obwp-dialog-confirm) {
     border: 1px solid var(--obwp-border);
     border-radius: 3px;
 }
-html.obwp-dark #_page_blocks button:not(.obwp-inserter-btn, .obwp-duplicate-btn, .obwp-rename-btn, .obwp-visibility-btn, .handle-order-higher, .handle-order-lower, .handlediv, .mce-container button):hover,
+html.obwp-dark #_page_blocks button:not(.obwp-inserter-btn, .obwp-duplicate-btn, .obwp-rename-btn, .obwp-visibility-btn, .obwp-tab, .obwp-segmented button, .obwp-box-link, .obwp-swatch, .handle-order-higher, .handle-order-lower, .handlediv, .mce-container button):hover,
 html.obwp-dark #_page_blocks .button:hover,
 html.obwp-dark .obwp-dialog .button:not(.obwp-dialog-confirm):hover {
     background: #464e56;
@@ -1679,23 +1679,36 @@ html.obwp-dark #_page_blocks .block-item.obwp-block-off > .obwp-block-admin > .o
 }
 
 /* ========================================
-   CSS PERSONNALISÉ REPLIABLE (zone de texte dans un <details>, voir obwpSetupCustomCssField())
+   ONGLETS CONTENU / STYLE (construits par obwpSetupBlockTabs(), page-builder.js)
    ======================================== */
-.obwp-css-toggle {
-    width: 100%;
+.obwp-tabs {
+    display: flex;
+    gap: 0.25rem;
+    border-bottom: 1px solid #dcdcde;
 }
-.obwp-css-toggle > summary {
-    cursor: pointer;
+.obwp-tab {
+    position: relative;
+    margin: 0 0 -1px;
+    padding: 0.35rem 0.75rem;
+    border: 1px solid transparent;
+    border-bottom: 0;
+    border-radius: 4px 4px 0 0;
+    background: none;
     font-size: 0.8125rem;
     font-weight: 600;
     color: #50575e;
-    user-select: none;
+    cursor: pointer;
 }
-.obwp-css-toggle > summary:hover {
+.obwp-tab:hover {
     color: #2271b1;
 }
-/* Champ rempli : pastille, pour le voir même replié */
-.obwp-css-toggle:has(:is(textarea, input):not(:placeholder-shown)) > summary::after {
+.obwp-tab.is-active {
+    background: #fff;
+    border-color: #dcdcde;
+    color: #1d2327;
+}
+/* Pastille : au moins un réglage de style rempli */
+.obwp-tab.obwp-has-values::after {
     content: '';
     display: inline-block;
     width: 7px;
@@ -1705,9 +1718,99 @@ html.obwp-dark #_page_blocks .block-item.obwp-block-off > .obwp-block-admin > .o
     background: #2271b1;
     vertical-align: middle;
 }
-.obwp-css-toggle[open] > summary {
-    margin-bottom: 0.4rem;
+.obwp-pane {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
 }
+.obwp-pane[hidden] {
+    display: none !important;
+}
+/* Conteneur : marge entre les onglets et ses blocs enfants */
+.obwp-block-admin > .obwp-tabs,
+.obwp-block-admin > .obwp-pane {
+    margin: 0 0.75rem;
+}
+.obwp-block-admin > .obwp-pane {
+    padding: 0.75rem 0;
+}
+
+/* Disposition, en tête de l'onglet Contenu */
+.obwp-layout-field {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+.obwp-layout-field label,
+.obwp-style-control > label {
+    font-size: 0.8125rem;
+    font-weight: 500;
+    color: #374151;
+}
+.obwp-layout-field select {
+    min-width: 160px;
+}
+
+/* Sections de l'onglet Style (une seule ouverte à la fois) */
+.obwp-style-section {
+    border: 1px solid #dcdcde;
+    border-radius: 4px;
+}
+.obwp-style-section > summary {
+    padding: 0.45rem 0.75rem;
+    cursor: pointer;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    color: #50575e;
+    user-select: none;
+}
+.obwp-style-section > summary:hover {
+    color: #2271b1;
+}
+.obwp-style-section[open] > summary {
+    border-bottom: 1px solid #dcdcde;
+}
+.obwp-style-section-body {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    padding: 0.75rem;
+}
+.obwp-style-control {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+}
+.obwp-style-hint {
+    margin: 0;
+    font-size: 0.75rem;
+    color: #646970;
+}
+
+/* Choix à deux boutons (Largeur) */
+.obwp-segmented {
+    display: inline-flex;
+    align-self: flex-start;
+    border: 1px solid #c3c4c7;
+    border-radius: 4px;
+    overflow: hidden;
+}
+.obwp-segmented button {
+    padding: 0.35rem 0.8rem;
+    border: 0;
+    background: #fff;
+    font-size: 0.8125rem;
+    color: #50575e;
+    cursor: pointer;
+}
+.obwp-segmented button + button {
+    border-left: 1px solid #c3c4c7;
+}
+.obwp-segmented button.is-active {
+    background: #2271b1;
+    color: #fff;
+}
+
 .obwp-css-textarea {
     display: block;
     width: 100%;
@@ -1721,15 +1824,350 @@ html.obwp-dark #_page_blocks .block-item.obwp-block-off > .obwp-block-admin > .o
     resize: vertical;
     box-sizing: border-box;
 }
-.obwp-css-toggle > .obwp-css-classes {
-    margin-top: 0.4rem;
+
+html.obwp-dark #_page_blocks .obwp-tabs,
+html.obwp-dark #_page_blocks .obwp-style-section,
+html.obwp-dark #_page_blocks .obwp-style-section[open] > summary {
+    border-color: var(--obwp-border);
 }
-html.obwp-dark #_page_blocks .obwp-css-toggle > summary {
+html.obwp-dark #_page_blocks .obwp-tab,
+html.obwp-dark #_page_blocks .obwp-style-section > summary,
+html.obwp-dark #_page_blocks .obwp-style-hint,
+html.obwp-dark #_page_blocks .obwp-layout-field label,
+html.obwp-dark #_page_blocks .obwp-style-control > label {
     color: var(--obwp-muted);
 }
-html.obwp-dark #_page_blocks .obwp-css-toggle > summary:hover {
+html.obwp-dark #_page_blocks .obwp-tab:hover,
+html.obwp-dark #_page_blocks .obwp-style-section > summary:hover {
     color: var(--obwp-accent);
 }
-html.obwp-dark #_page_blocks .obwp-css-toggle:has(:is(textarea, input):not(:placeholder-shown)) > summary::after {
+html.obwp-dark #_page_blocks .obwp-tab.is-active {
+    background: var(--obwp-surface);
+    border-color: var(--obwp-border);
+    color: var(--obwp-text);
+}
+html.obwp-dark #_page_blocks .obwp-tab.obwp-has-values::after {
     background: var(--obwp-accent);
+}
+html.obwp-dark #_page_blocks .obwp-segmented,
+html.obwp-dark #_page_blocks .obwp-segmented button + button {
+    border-color: var(--obwp-border);
+}
+html.obwp-dark #_page_blocks .obwp-segmented button {
+    background: var(--obwp-surface-2);
+    color: var(--obwp-text);
+}
+html.obwp-dark #_page_blocks .obwp-segmented button.is-active {
+    background: var(--obwp-accent);
+    color: var(--obwp-bg);
+}
+
+/* Quatre valeurs + cadenas + unité (espacements, arrondi : obwpBuildBoxControl()) */
+.obwp-box-title {
+    font-size: 0.8125rem;
+    font-weight: 500;
+    color: #374151;
+}
+.obwp-box-inputs {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.35rem;
+}
+.obwp-box-cell {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.15rem;
+    flex: 0 0 4.5rem;
+    width: 4.5rem;
+}
+.obwp-box-cell input {
+    width: 100%;
+    padding: 0.25rem 0.35rem;
+    text-align: center;
+}
+.obwp-box-cell span {
+    font-size: 0.6875rem;
+    color: #646970;
+}
+.obwp-box-link {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    border: 1px solid #c3c4c7;
+    border-radius: 4px;
+    background: #fff;
+    color: #8c8f94;
+    cursor: pointer;
+}
+.obwp-box-link.is-active {
+    color: #2271b1;
+    border-color: #2271b1;
+}
+.obwp-box-unit {
+    height: 30px;
+    min-width: 4.2rem;
+}
+html.obwp-dark #_page_blocks .obwp-box-title {
+    color: var(--obwp-muted);
+}
+html.obwp-dark #_page_blocks .obwp-box-cell span {
+    color: var(--obwp-muted);
+}
+html.obwp-dark #_page_blocks .obwp-box-link {
+    background: var(--obwp-surface-2);
+    border-color: var(--obwp-border);
+    color: var(--obwp-muted);
+}
+html.obwp-dark #_page_blocks .obwp-box-link.is-active {
+    color: var(--obwp-accent);
+    border-color: var(--obwp-accent);
+}
+
+/* Fond du conteneur (obwpBuildBackgroundControl()) */
+.obwp-bg-control {
+    display: flex;
+    flex-direction: column;
+    gap: 0.9rem;
+}
+.obwp-bg-group,
+.obwp-bg-image-options,
+.obwp-bg-pattern-options {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+.obwp-bg-group + .obwp-bg-group {
+    padding-top: 0.9rem;
+    border-top: 1px solid #f0f0f1;
+}
+.obwp-bg-control [hidden] {
+    display: none !important;
+}
+.obwp-bg-line {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+}
+.obwp-bg-line input[type="range"] {
+    flex: 0 1 220px;
+}
+.obwp-bg-line input[type="color"] {
+    width: 44px;
+    height: 30px;
+    padding: 2px;
+    cursor: pointer;
+}
+.obwp-bg-line input[type="color"].obwp-color-unset {
+    opacity: 0.45;
+}
+.obwp-range-value {
+    min-width: 3.5em;
+    font-size: 0.8125rem;
+    font-variant-numeric: tabular-nums;
+    color: #50575e;
+}
+.obwp-bg-preview img {
+    display: block;
+    width: 64px;
+    height: 64px;
+    object-fit: cover;
+    border-radius: 4px;
+    border: 1px solid #dcdcde;
+}
+html.obwp-dark #_page_blocks .obwp-bg-group + .obwp-bg-group {
+    border-top-color: var(--obwp-surface-2);
+}
+html.obwp-dark #_page_blocks .obwp-range-value {
+    color: var(--obwp-muted);
+}
+html.obwp-dark #_page_blocks .obwp-bg-preview img {
+    border-color: var(--obwp-border);
+}
+
+/* Onglet Style : un élément masqué l'est vraiment (le CSS de WP affiche les cases à cocher et les .button) */
+.obwp-pane-style [hidden] {
+    display: none !important;
+}
+
+/* Sélecteur de couleur : couleurs du thème + couleur libre (obwpColorPicker()) */
+.obwp-color-picker {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    flex-wrap: wrap;
+}
+.obwp-swatch {
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: 1px solid rgba(0, 0, 0, 0.2);
+    border-radius: 50%;
+    cursor: pointer;
+}
+.obwp-swatch--unknown {
+    background: repeating-conic-gradient(#dcdcde 0 25%, #fff 0 50%) 0 0/8px 8px;
+}
+.obwp-swatch.is-active {
+    outline: 2px solid #2271b1;
+    outline-offset: 2px;
+}
+.obwp-color-picker input[type="color"] {
+    width: 44px;
+    height: 30px;
+    padding: 2px;
+    cursor: pointer;
+}
+.obwp-color-unset input[type="color"] {
+    opacity: 0.45;
+}
+.obwp-color-unset .obwp-swatch.is-active {
+    outline: none;
+}
+html.obwp-dark #_page_blocks .obwp-swatch {
+    border-color: var(--obwp-border);
+}
+html.obwp-dark #_page_blocks .obwp-swatch.is-active {
+    outline-color: var(--obwp-accent);
+}
+
+/* Largeur max (obwpBuildWidthControl()) */
+.obwp-width-control .obwp-box-inputs {
+    align-items: center;
+}
+.obwp-align-group {
+    margin-left: 0.4rem;
+}
+.obwp-align-group button {
+    display: inline-flex;
+    align-items: center;
+    height: 30px;
+    padding: 0 0.45rem;
+}
+
+/* Bascule Normal / Survol (obwpBuildStateSwitch()) */
+.obwp-state-switch {
+    display: flex;
+    flex-direction: column;
+    gap: 0.9rem;
+}
+.obwp-state-pane {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+}
+.obwp-hover-unset input[type="range"],
+.obwp-hover-unset input[type="color"] {
+    opacity: 0.45;
+}
+
+/* Couleur de bordure et dégradé (obwpBuildBorderColorControl(), obwpBuildGradientEditor()) */
+.obwp-border-line,
+.obwp-border-color,
+.obwp-gradient-editor,
+.obwp-gradient-stops,
+.obwp-hover-motion {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+.obwp-border-color > select,
+.obwp-border-line select {
+    align-self: flex-start;
+    width: auto;
+}
+.obwp-gradient-stop .obwp-range-value {
+    min-width: 0;
+}
+.obwp-gradient-preview {
+    height: 14px;
+    max-width: 320px;
+    border-radius: 7px;
+    border: 1px solid rgba(0, 0, 0, 0.15);
+}
+.obwp-gradient-stop {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+}
+.obwp-gradient-stop input[type="number"] {
+    width: 4.5rem;
+    padding: 0.25rem 0.35rem;
+    text-align: center;
+}
+.obwp-gradient-remove:disabled {
+    opacity: 0.35;
+    cursor: default;
+}
+.obwp-gradient-editor > .button {
+    align-self: flex-start;
+}
+.obwp-gradient-editor input[type="range"],
+.obwp-hover-motion input[type="range"] {
+    flex: 0 1 220px;
+}
+
+/* Ombre (obwpBuildShadowControl()) */
+.obwp-shadow-control,
+.obwp-shadow-options {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+.obwp-shadow-options .obwp-box-inputs {
+    align-items: center;
+}
+.obwp-shadow-options .obwp-bg-line input[type="range"] {
+    flex: 0 1 220px;
+}
+/* Libellé et réglage sur une ligne, titre de groupe plus marqué */
+.obwp-bg-control .obwp-style-control {
+    flex-direction: row;
+    align-items: center;
+    gap: 0.75rem;
+}
+.obwp-bg-control .obwp-style-control > label {
+    flex: 0 0 7rem;
+}
+.obwp-bg-group > .obwp-box-title {
+    font-weight: 600;
+}
+.obwp-bg-control .obwp-style-control > .obwp-bg-line {
+    flex: 1;
+    flex-wrap: nowrap;
+}
+.obwp-bg-preview:empty {
+    display: none;
+}
+
+/* CSS perso dans CodeMirror (obwpInitCssEditor()) : hauteur qui suit le contenu, bornée */
+.obwp-style-control--custom_css .CodeMirror {
+    height: auto;
+    border: 1px solid #c3c4c7;
+    border-radius: 4px;
+    font-family: Menlo, Consolas, Monaco, monospace;
+    font-size: 0.8125rem;
+}
+.obwp-style-control--custom_css .CodeMirror-scroll {
+    min-height: 120px;
+    max-height: 420px;
+}
+html.obwp-dark #_page_blocks .obwp-style-control--custom_css .CodeMirror {
+    background: var(--obwp-bg);
+    color: var(--obwp-text);
+    border-color: var(--obwp-border);
+}
+html.obwp-dark #_page_blocks .obwp-style-control--custom_css .CodeMirror-gutters {
+    background: var(--obwp-surface);
+    border-right-color: var(--obwp-border);
+}
+html.obwp-dark #_page_blocks .obwp-style-control--custom_css .CodeMirror-cursor {
+    border-left-color: var(--obwp-text);
+}
+html.obwp-dark #_page_blocks .obwp-style-control--custom_css .CodeMirror-selected {
+    background: #3c434a;
 }

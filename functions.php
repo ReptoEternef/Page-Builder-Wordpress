@@ -16,6 +16,8 @@
 // Onglet Style des blocs : écarts déclarés dans config.json, nettoyage de values.style, CSS généré
 // (chargé avant la bibliothèque de blocs, qui lit les "gaps")
 require_once get_template_directory() . '/includes/block-style.php';
+// Modèles de blocs (Ajouter un bloc > Mes modèles) : stockage et actions AJAX
+require_once get_template_directory() . '/includes/block-templates.php';
 
 // Get a list of all blocks and make class instances so they can be used in page editor
 function obwp_get_library() {
@@ -810,7 +812,7 @@ function add_field_btn($type, $name, $placeholder, $text, $trad) {
  */
 function obwp_get_builder_caps() {
     return [
-        'obwp_manage_blocks'    => 'Ajouter, insérer, dupliquer, déplacer et supprimer des blocs',
+        'obwp_manage_blocks'    => 'Ajouter, insérer, dupliquer, copier-coller, déplacer et supprimer des blocs ; modèles de blocs',
         'obwp_advanced_options' => 'Options avancées des blocs (CSS, classes, disposition, contexte couleur, pleine largeur)',
         'obwp_container_layout' => 'Mise en page des conteneurs (disposition, pleine largeur, texture)',
         'obwp_technical_blocks' => 'Blocs techniques (ancre, espace, shortcode…)',

@@ -243,20 +243,15 @@ function createInserter(blockInstance, position) {
         const parent = blockInstance.parent;
         if (!parent) return;
         const targetName = parent.type === 'root' ? '' : parent.displayName;
-        openBlockPicker(type => {
-            const index = parent.children.indexOf(blockInstance) + (position === 'after' ? 1 : 0);
-            revealBlock(addBlock(parent, type, index));
-        }, targetName);
+        openBlockPicker(obwpPickHandler(parent, () => parent.children.indexOf(blockInstance) + (position === 'after' ? 1 : 0)), targetName);
     });
 
     zone.appendChild(btn);
     return zone;
 }
 
-// Copie d'un bloc (valeurs, champs ajoutés et blocs enfants), insérée juste en dessous, avec de nouveaux IDs
-function duplicateBlock(blockInstance) {
-    if (!canManageBlocks || blockInstance.unknown || !blockInstance.parent) return null;
-
+// Copie brute d'un bloc et de ses enfants (pour dupliquer, copier, enregistrer comme modèle)
+function obwpBlockSnapshot(blockInstance) {
     // Dernière saisie des éditeurs TinyMCE du bloc et de ses enfants
     if (window.tinymce && blockInstance.DOM) {
         tinymce.editors.forEach(editor => {
@@ -273,6 +268,14 @@ function duplicateBlock(blockInstance) {
         node.children.forEach(dropHidden);
     };
     dropHidden(raw);
+    return raw;
+}
+
+// Copie d'un bloc (valeurs, champs ajoutés et blocs enfants), insérée juste en dessous, avec de nouveaux IDs
+function duplicateBlock(blockInstance) {
+    if (!canManageBlocks || blockInstance.unknown || !blockInstance.parent) return null;
+
+    const raw = obwpBlockSnapshot(blockInstance);
     if (raw.label) raw.label = (raw.label + ' (copie)').slice(0, 80);
     const index = blockInstance.parent.children.indexOf(blockInstance) + 1;
     const copy = initBlocks(raw, blockInstance.parent, index, true);
@@ -1759,7 +1762,8 @@ function obwpNormalizeSearch(text) {
     return String(text || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 }
 
-// onPick(type) est appelé avec le type choisi. targetName : nom du conteneur où l'on ajoute (affiché dans le titre).
+// onPick(pick) est appelé avec le type choisi (chaîne), ou { blocks: [...] } pour le presse-papier et les modèles
+// (voir obwpPickHandler). targetName : nom du conteneur où l'on ajoute (affiché dans le titre).
 function openBlockPicker(onPick, targetName = '') {
     if (!canManageBlocks) return;
 
@@ -1770,7 +1774,7 @@ function openBlockPicker(onPick, targetName = '') {
         + '<h2 class="obwp-dialog-title"></h2>'
         + '<button type="button" class="obwp-picker-close" aria-label="Fermer">✕</button>'
         + '</div>'
-        + '<input type="search" class="obwp-picker-search" placeholder="Rechercher un bloc...">'
+        + '<input type="search" class="obwp-picker-search" placeholder="Rechercher un bloc ou un modèle...">'
         + '<div class="obwp-picker-list"></div>'
         + '<p class="obwp-picker-empty" hidden>Aucun bloc ne correspond à cette recherche.</p>'
         + '</div>';
@@ -1786,6 +1790,9 @@ function openBlockPicker(onPick, targetName = '') {
     });
 
     const list = dialog.querySelector('.obwp-picker-list');
+    // Presse-papier (bloc copié sur une page de ce site) et modèles enregistrés, en tête de liste
+    obwpPickerReuseSections(dialog, list, onPick);
+
     [...groups, others].filter(group => group.blocks.length).forEach(group => {
         group.blocks.sort((a, b) => String(a.display_name).localeCompare(String(b.display_name), 'fr'));
 
@@ -1797,24 +1804,11 @@ function openBlockPicker(onPick, targetName = '') {
         grid.className = 'obwp-picker-grid';
 
         group.blocks.forEach(block => {
-            const card = document.createElement('button');
-            card.type = 'button';
-            card.className = 'obwp-picker-card';
-            card.dataset.search = obwpNormalizeSearch(block.display_name + ' ' + (block.description || '') + ' ' + block.type);
-
-            const icon = document.createElement('span');
-            icon.className = 'dashicons dashicons-' + String(block.icon || 'screenoptions').replace(/[^a-z0-9-]/gi, '');
-            const name = document.createElement('strong');
-            name.textContent = block.display_name;
-            const desc = document.createElement('span');
-            desc.className = 'obwp-picker-desc';
-            desc.textContent = block.description || '';
-
-            card.append(icon, name, desc);
-            card.addEventListener('click', () => {
+            const card = obwpPickerCard(block.icon, block.display_name, block.description || '', () => {
                 dialog.close();
                 onPick(block.type);
             });
+            card.dataset.search = obwpNormalizeSearch(block.display_name + ' ' + (block.description || '') + ' ' + block.type);
             grid.appendChild(card);
         });
 
@@ -1829,7 +1823,8 @@ function openBlockPicker(onPick, targetName = '') {
         let total = 0;
         dialog.querySelectorAll('.obwp-picker-group').forEach(section => {
             let visible = 0;
-            section.querySelectorAll('.obwp-picker-card').forEach(card => {
+            // Carte, ou carte de modèle avec ses boutons (data-search sur l'enveloppe)
+            section.querySelectorAll('.obwp-picker-grid > [data-search]').forEach(card => {
                 const show = !query || card.dataset.search.includes(query);
                 card.hidden = !show;
                 if (show) visible++;
@@ -1843,8 +1838,18 @@ function openBlockPicker(onPick, targetName = '') {
     search.addEventListener('keydown', e => {
         if (e.key !== 'Enter' || e.altKey || e.metaKey || e.ctrlKey) return;
         e.preventDefault();
-        const first = dialog.querySelector('.obwp-picker-card:not([hidden])');
-        if (first) first.click();
+        const first = dialog.querySelector('.obwp-picker-grid > [data-search]:not([hidden])');
+        if (first) (first.matches('.obwp-picker-card') ? first : first.querySelector('.obwp-picker-card')).click();
+    });
+    // ⌘V / Ctrl+V dans le sélecteur : colle des blocs copiés, y compris depuis un autre site (le presse-papier
+    // du site d'origine n'est pas lisible ici). Un texte ordinaire est collé normalement dans la recherche.
+    dialog.addEventListener('paste', e => {
+        const data = obwpParseClipboard(e.clipboardData?.getData('text/plain') || '');
+        if (!data) return;
+        e.preventDefault();
+        if (!obwpClipboardUsable(data)) return;
+        dialog.close();
+        onPick({ blocks: data.blocks });
     });
 
     dialog.querySelector('.obwp-picker-close').addEventListener('click', () => dialog.close());
@@ -1928,6 +1933,460 @@ function obwpSetBlockHidden(block, hidden, markChanged = true) {
         const JSON = exportPageJSON();
         refreshSideJSON(JSON);
     }
+}
+
+// ---- Réutiliser des blocs : copier / coller entre pages, modèles enregistrés ----
+// Un bloc copié est gardé dans le presse-papier du système (pour le coller sur un autre site avec ⌘V / Ctrl+V
+// dans « Ajouter un bloc ») et dans le localStorage (proposé dans « Ajouter un bloc » sur toutes les pages du site).
+// Un modèle est enregistré sur le site (includes/block-templates.php) et proposé dans « Mes modèles ».
+// Coller ou insérer un modèle crée toujours une copie indépendante, avec de nouveaux IDs (comme la duplication).
+const OBWP_CLIPBOARD_KEY = 'obwp_clipboard';
+const OBWP_CLIPBOARD_MARK = 'obwp-blocks'; // repère du format (presse-papier et fichiers d'export)
+const OBWP_FORMAT = parseInt(php.blocks_format, 10) || 1; // OBWP_BLOCKS_FORMAT côté PHP
+let obwpTemplates = Array.isArray(php.block_templates) ? php.block_templates : [];
+
+// Petit message temporaire en bas de l'écran. Dans une modale ouverte, il est affiché dedans (sinon il serait dessous).
+function obwpToast(message, isError = false) {
+    const toast = document.createElement('div');
+    toast.className = 'obwp-toast' + (isError ? ' obwp-toast-error' : '');
+    toast.setAttribute('role', 'status');
+    toast.textContent = message;
+    document.querySelectorAll('.obwp-toast').forEach(previous => previous.remove()); // un seul à la fois
+    (document.querySelector('dialog[open]') || document.body).appendChild(toast);
+    setTimeout(() => toast.classList.add('is-leaving'), isError ? 6000 : 3500);
+    setTimeout(() => toast.remove(), isError ? 6400 : 3900);
+}
+
+// Bouton de la colonne d'actions d'un bloc
+function obwpActionButton(className, icon, label, onClick) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'obwp-action-btn ' + className;
+    btn.title = label;
+    btn.setAttribute('aria-label', label);
+    btn.innerHTML = '<span class="dashicons dashicons-' + icon + '"></span>';
+    btn.addEventListener('click', onClick);
+    return btn;
+}
+
+// Modale avec un champ texte (nom d'un modèle). Renvoie une Promise<string|null> (null = annulé).
+function obwpPromptDialog(title, message, value, confirmLabel) {
+    return new Promise(resolve => {
+        const dialog = document.createElement('dialog');
+        dialog.className = 'obwp-dialog obwp-prompt';
+        dialog.innerHTML = '<form method="dialog" class="obwp-dialog-inner">'
+            + '<h2 class="obwp-dialog-title"></h2>'
+            + '<p class="obwp-dialog-message"></p>'
+            + '<input type="text" class="obwp-prompt-input" maxlength="80" required>'
+            + '<div class="obwp-dialog-actions">'
+            + '<button type="button" class="button obwp-dialog-cancel">Annuler</button>'
+            + '<button type="submit" class="button button-primary obwp-dialog-ok"></button>'
+            + '</div></form>';
+        dialog.querySelector('.obwp-dialog-title').textContent = title;
+        dialog.querySelector('.obwp-dialog-message').textContent = message;
+        dialog.querySelector('.obwp-dialog-ok').textContent = confirmLabel;
+        const input = dialog.querySelector('.obwp-prompt-input');
+        input.value = value || '';
+
+        let result = null;
+        dialog.querySelector('.obwp-dialog-cancel').addEventListener('click', () => dialog.close());
+        // Pas d'envoi du formulaire de la page : method="dialog" ferme seulement la modale
+        dialog.querySelector('form').addEventListener('submit', e => {
+            e.preventDefault();
+            e.stopPropagation();
+            const name = input.value.trim();
+            if (!name) return;
+            result = name.slice(0, 80);
+            dialog.close();
+        });
+        dialog.addEventListener('click', e => {
+            if (e.target === dialog) dialog.close();
+        });
+        dialog.addEventListener('close', () => {
+            dialog.remove();
+            resolve(result);
+        });
+
+        document.body.appendChild(dialog);
+        dialog.showModal();
+        input.focus();
+        input.select();
+    });
+}
+
+// Nombre de blocs dans une liste brute (enfants compris)
+function obwpCountBlocks(blocks) {
+    return (Array.isArray(blocks) ? blocks : []).reduce((total, block) => total + 1 + obwpCountBlocks(block?.children), 0);
+}
+
+// Nom affiché d'un bloc brut (JSON) : nom personnalisé, sinon nom du type
+function obwpRawBlockName(raw) {
+    return (raw && typeof raw.label === 'string' && raw.label) || blocksLibrary[raw?.type]?.display_name || String(raw?.type || 'Bloc');
+}
+
+// --- Copier / coller ---
+function obwpCopyBlock(blockInstance) {
+    if (!canManageBlocks || blockInstance.unknown) return;
+    const payload = JSON.stringify({
+        [OBWP_CLIPBOARD_MARK]: 1,
+        format: OBWP_FORMAT,
+        site: location.host,
+        date: Date.now(),
+        blocks: [obwpBlockSnapshot(blockInstance)]
+    });
+    let stored = true;
+    try {
+        localStorage.setItem(OBWP_CLIPBOARD_KEY, payload);
+    } catch (e) {
+        stored = false; // stockage plein ou désactivé : il reste le presse-papier du système
+    }
+    obwpWriteClipboard(payload).then(copied => {
+        if (!stored && !copied) {
+            obwpToast('Impossible de copier ce bloc dans ce navigateur.', true);
+            return;
+        }
+        obwpToast('« ' + obwpBlockName(blockInstance) + ' » copié. Collez-le avec « Ajouter un bloc », sur cette page ou une autre.');
+    });
+}
+
+// Presse-papier du système. navigator.clipboard n'existe qu'en HTTPS : en local (http), repli sur execCommand.
+function obwpWriteClipboard(text) {
+    const fallback = () => {
+        const focused = document.activeElement;
+        const area = document.createElement('textarea');
+        area.value = text;
+        area.setAttribute('readonly', '');
+        area.style.cssText = 'position:fixed;top:0;left:-9999px;opacity:0;';
+        document.body.appendChild(area);
+        area.select();
+        let ok = false;
+        try {
+            ok = document.execCommand('copy');
+        } catch (e) {}
+        area.remove();
+        focused?.focus?.();
+        return ok;
+    };
+    if (navigator.clipboard && window.isSecureContext) {
+        return navigator.clipboard.writeText(text).then(() => true, fallback);
+    }
+    return Promise.resolve(fallback());
+}
+
+// Texte du presse-papier -> données OBWP, ou null si ce n'est pas un copier de blocs
+function obwpParseClipboard(text) {
+    if (!text || text.indexOf(OBWP_CLIPBOARD_MARK) === -1) return null;
+    try {
+        const data = JSON.parse(text);
+        return (data && data[OBWP_CLIPBOARD_MARK] === 1 && Array.isArray(data.blocks) && data.blocks.length) ? data : null;
+    } catch (e) {
+        return null;
+    }
+}
+
+function obwpStoredClipboard() {
+    try {
+        return obwpParseClipboard(localStorage.getItem(OBWP_CLIPBOARD_KEY) || '');
+    } catch (e) {
+        return null;
+    }
+}
+
+// Blocs copiés avec une autre version du format (_page_blocks_version) : refusés, les migrations sont côté PHP
+function obwpClipboardUsable(data) {
+    if ((parseInt(data.format, 10) || 1) === OBWP_FORMAT) return true;
+    obwpToast('Ces blocs viennent d\'une autre version du thème. Mettez les deux sites à jour, puis copiez-les à nouveau.', true);
+    return false;
+}
+
+// Blocs venus d'ailleurs (presse-papier, modèle) : on ne garde que les types connus de ce site et autorisés
+// pour cet utilisateur. Les droits sont de toute façon réappliqués à la sauvegarde (obwp_enforce_builder_caps()).
+function obwpPrepareInsert(blocks) {
+    let skipped = 0;
+    const clean = list => (Array.isArray(list) ? list : []).filter(node => {
+        const known = node && typeof node === 'object' && typeof node.type === 'string'
+            && Object.prototype.hasOwnProperty.call(blocksLibrary, node.type);
+        if (!known || (!canTechnicalBlocks && blocksLibrary[node.type].technique)) {
+            skipped += 1 + obwpCountBlocks(node?.children);
+            return false;
+        }
+        node.children = clean(node.children);
+        return true;
+    });
+    return { blocks: clean(structuredClone(blocks)), skipped };
+}
+
+// Insère des blocs bruts dans parent (à index, ou à la fin), avec de nouveaux IDs. Renvoie le premier bloc inséré.
+function obwpInsertBlocks(blocks, parent, index = null) {
+    if (!canManageBlocks) return null;
+    const prepared = obwpPrepareInsert(blocks);
+    let first = null;
+    prepared.blocks.forEach((raw, i) => {
+        const block = initBlocks(raw, parent, index === null ? null : index + i, true);
+        obwpRenderPreviews(block.DOM);
+        first = first || block;
+    });
+    if (prepared.skipped) {
+        obwpToast(prepared.skipped + ' bloc(s) ignoré(s) : type absent de ce site, ou réservé à un autre droit.', true);
+    }
+    if (first) refreshSideJSON(exportPageJSON());
+    return first;
+}
+
+// Callback du sélecteur de blocs : type de bloc (ajout simple) ou { blocks } (presse-papier, modèle).
+// getIndex est appelé au moment du choix (la liste a pu changer entre-temps).
+function obwpPickHandler(parent, getIndex = () => null) {
+    return pick => revealBlock(typeof pick === 'string'
+        ? addBlock(parent, pick, getIndex())
+        : obwpInsertBlocks(pick.blocks, parent, getIndex()));
+}
+
+// --- Sélecteur de blocs : cartes et sections « Presse-papier » / « Mes modèles » ---
+function obwpPickerCard(iconName, title, description, onClick) {
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.className = 'obwp-picker-card';
+    const icon = document.createElement('span');
+    icon.className = 'dashicons dashicons-' + String(iconName || 'screenoptions').replace(/[^a-z0-9-]/gi, '');
+    const name = document.createElement('strong');
+    name.textContent = title;
+    const desc = document.createElement('span');
+    desc.className = 'obwp-picker-desc';
+    desc.textContent = description;
+    card.append(icon, name, desc);
+    card.addEventListener('click', onClick);
+    return card;
+}
+
+function obwpPickerSection(label) {
+    const section = document.createElement('section');
+    section.className = 'obwp-picker-group';
+    const heading = document.createElement('h3');
+    heading.textContent = label;
+    const grid = document.createElement('div');
+    grid.className = 'obwp-picker-grid';
+    section.append(heading, grid);
+    return section;
+}
+
+// Description d'un ensemble de blocs : « Conteneur · 5 blocs »
+function obwpBlocksSummary(blocks) {
+    const first = blocks[0];
+    const type = blocksLibrary[first?.type]?.display_name || String(first?.type || '');
+    const count = obwpCountBlocks(blocks);
+    return type + (count > 1 ? ' · ' + count + ' blocs' : '');
+}
+
+function obwpPickerReuseSections(dialog, list, onPick) {
+    // Presse-papier : dernier bloc copié sur ce site
+    const clip = obwpStoredClipboard();
+    if (clip) {
+        const section = obwpPickerSection('Presse-papier');
+        const date = new Date(Number(clip.date) || Date.now());
+        const sameDay = date.toDateString() === new Date().toDateString();
+        const when = sameDay
+            ? 'copié à ' + date.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
+            : 'copié le ' + date.toLocaleDateString('fr-FR');
+        const first = clip.blocks[0];
+        const card = obwpPickerCard('clipboard', 'Coller « ' + obwpRawBlockName(first) + ' »', obwpBlocksSummary(clip.blocks) + ', ' + when, () => {
+            dialog.close();
+            if (obwpClipboardUsable(clip)) onPick({ blocks: clip.blocks });
+        });
+        card.classList.add('obwp-picker-card-paste');
+        card.dataset.search = obwpNormalizeSearch('coller presse-papier ' + obwpRawBlockName(first));
+        section.querySelector('.obwp-picker-grid').appendChild(card);
+        list.appendChild(section);
+    }
+
+    // Mes modèles (toujours affiché : il porte aussi l'import)
+    const section = obwpPickerSection('Mes modèles');
+    section.classList.add('obwp-picker-templates');
+    const tools = document.createElement('div');
+    tools.className = 'obwp-picker-tools';
+    const exportAll = document.createElement('button');
+    exportAll.type = 'button';
+    exportAll.className = 'button-link';
+    exportAll.textContent = 'Tout exporter';
+    exportAll.addEventListener('click', () => obwpExportTemplates(obwpTemplates));
+    const importBtn = document.createElement('button');
+    importBtn.type = 'button';
+    importBtn.className = 'button-link';
+    importBtn.textContent = 'Importer';
+    importBtn.addEventListener('click', () => obwpImportTemplates(() => obwpFillTemplatesGrid(dialog, section, onPick)));
+    tools.append(exportAll, importBtn);
+    section.querySelector('h3').appendChild(tools);
+    list.appendChild(section);
+    obwpFillTemplatesGrid(dialog, section, onPick);
+}
+
+// (Re)remplit la grille « Mes modèles » (aussi après renommage, suppression, import)
+function obwpFillTemplatesGrid(dialog, section, onPick) {
+    const grid = section.querySelector('.obwp-picker-grid');
+    grid.innerHTML = '';
+    section.querySelector('.obwp-picker-tools button').hidden = !obwpTemplates.length;
+
+    if (!obwpTemplates.length) {
+        const empty = document.createElement('p');
+        empty.className = 'obwp-picker-hint';
+        empty.textContent = 'Aucun modèle pour l\'instant. Pour en créer un, cliquez sur l\'étoile à droite d\'un bloc (un conteneur garde tous ses blocs).';
+        empty.dataset.search = '';
+        grid.appendChild(empty);
+        return;
+    }
+
+    obwpTemplates.forEach(template => {
+        const wrap = document.createElement('div');
+        wrap.className = 'obwp-picker-template';
+        wrap.dataset.search = obwpNormalizeSearch('modele ' + template.name + ' ' + obwpBlocksSummary(template.blocks));
+
+        const firstType = blocksLibrary[template.blocks[0]?.type];
+        const card = obwpPickerCard(firstType?.icon || 'star-filled', template.name, obwpBlocksSummary(template.blocks), () => {
+            dialog.close();
+            onPick({ blocks: template.blocks });
+        });
+
+        const actions = document.createElement('div');
+        actions.className = 'obwp-picker-template-actions';
+        actions.append(
+            obwpActionButton('obwp-template-rename', 'edit', 'Renommer ce modèle', () => obwpRenameTemplate(template, () => obwpFillTemplatesGrid(dialog, section, onPick))),
+            obwpActionButton('obwp-template-export', 'download', 'Exporter ce modèle (fichier à importer sur un autre site)', () => obwpExportTemplates([template])),
+            obwpActionButton('obwp-template-delete', 'trash', 'Supprimer ce modèle', () => obwpDeleteTemplate(template, () => obwpFillTemplatesGrid(dialog, section, onPick)))
+        );
+        wrap.append(card, actions);
+        grid.appendChild(wrap);
+    });
+}
+
+// --- Modèles (AJAX, includes/block-templates.php) ---
+async function obwpTemplateRequest(action, params = {}) {
+    const body = new FormData();
+    body.append('action', action);
+    body.append('nonce', php.templates_nonce || '');
+    Object.entries(params).forEach(([key, value]) => body.append(key, value));
+    try {
+        const response = await fetch(php.ajaxurl, { method: 'POST', body, credentials: 'same-origin' });
+        const json = await response.json().catch(() => null);
+        if (!json || !json.success) {
+            throw new Error(json?.data?.message || 'erreur du serveur (' + response.status + ')');
+        }
+        return json.data;
+    } catch (error) {
+        obwpToast('Modèles : ' + error.message, true);
+        return null;
+    }
+}
+
+function obwpSortTemplates() {
+    obwpTemplates.sort((a, b) => String(a.name).localeCompare(String(b.name), 'fr'));
+}
+
+async function obwpSaveAsTemplate(blockInstance) {
+    if (!canManageBlocks || blockInstance.unknown) return;
+    const raw = obwpBlockSnapshot(blockInstance);
+    const name = await obwpPromptDialog(
+        'Enregistrer comme modèle',
+        'Le modèle sera proposé dans « Ajouter un bloc » (Mes modèles), sur toutes les pages du site. '
+            + 'Chaque insertion est une copie indépendante : modifier ou supprimer le modèle ne change pas les pages où il est déjà inséré.',
+        obwpBlockName(blockInstance),
+        'Enregistrer'
+    );
+    if (!name) return;
+
+    const existing = obwpTemplates.find(t => String(t.name).toLowerCase() === name.toLowerCase());
+    if (existing) {
+        const replace = await obwpConfirmDialog('Remplacer le modèle ?',
+            'Un modèle s\'appelle déjà « ' + existing.name + ' ». Le remplacer par ce bloc ? Les pages où il est déjà inséré ne changent pas.',
+            'Remplacer');
+        if (!replace) return;
+    }
+
+    const data = await obwpTemplateRequest('obwp_save_block_template', {
+        name,
+        id: existing ? existing.id : 0,
+        blocks: JSON.stringify([raw])
+    });
+    if (!data) return;
+    obwpTemplates = obwpTemplates.filter(t => t.id !== data.id);
+    obwpTemplates.push(data);
+    obwpSortTemplates();
+    obwpToast('Modèle « ' + data.name + ' » enregistré.');
+}
+
+async function obwpRenameTemplate(template, onDone) {
+    const name = await obwpPromptDialog('Renommer le modèle', '', template.name, 'Renommer');
+    if (!name || name === template.name) return;
+    const data = await obwpTemplateRequest('obwp_rename_block_template', { id: template.id, name });
+    if (!data) return;
+    template.name = data.name;
+    obwpSortTemplates();
+    onDone();
+}
+
+async function obwpDeleteTemplate(template, onDone) {
+    const confirmed = await obwpConfirmDialog('Supprimer ce modèle ?',
+        'Le modèle « ' + template.name + ' » ne sera plus proposé. Les pages où il a déjà été inséré ne changent pas.',
+        'Supprimer');
+    if (!confirmed) return;
+    const data = await obwpTemplateRequest('obwp_delete_block_template', { id: template.id });
+    if (!data) return;
+    obwpTemplates = obwpTemplates.filter(t => t.id !== template.id);
+    onDone();
+}
+
+// Export : fichier JSON téléchargé (un modèle ou tous), à importer sur un autre site OBWP.
+// Les images restent des URL du site d'origine.
+function obwpExportTemplates(templates) {
+    if (!templates.length) return;
+    const payload = {
+        [OBWP_CLIPBOARD_MARK]: 1,
+        format: OBWP_FORMAT,
+        site: location.host,
+        date: Date.now(),
+        templates: templates.map(t => ({ name: t.name, blocks: t.blocks }))
+    };
+    const slug = templates.length === 1
+        ? obwpNormalizeSearch(templates[0].name).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'modele'
+        : 'modeles-' + location.hostname.replace(/[^a-z0-9.-]/gi, '');
+    const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'obwp-' + slug + '.json';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+// Import d'un fichier exporté. Le serveur ignore les blocs dont le type n'existe pas sur ce site.
+function obwpImportTemplates(onDone) {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = '.json,application/json';
+    input.addEventListener('change', async () => {
+        const file = input.files[0];
+        if (!file) return;
+        let data = null;
+        try {
+            data = JSON.parse(await file.text());
+        } catch (e) {}
+        if (!data || data[OBWP_CLIPBOARD_MARK] !== 1 || !Array.isArray(data.templates)) {
+            obwpToast('Ce fichier n\'est pas un export de modèles OBWP.', true);
+            return;
+        }
+        if (!obwpClipboardUsable(data)) return;
+        const result = await obwpTemplateRequest('obwp_import_block_templates', { templates: JSON.stringify(data.templates) });
+        if (!result) return;
+        result.templates.forEach(template => {
+            obwpTemplates = obwpTemplates.filter(t => t.id !== template.id);
+            obwpTemplates.push(template);
+        });
+        obwpSortTemplates();
+        let message = result.templates.length + ' modèle(s) importé(s).';
+        if (result.skipped) message += ' ' + result.skipped + ' bloc(s) ignoré(s) : type absent de ce site.';
+        obwpToast(message, !!result.skipped);
+        onDone();
+    });
+    input.click();
 }
 
 // ---- Onglets Contenu / Style ----
@@ -3355,10 +3814,20 @@ function renderBlock(blockInstance) {
                 e.stopPropagation(); // pas de repli de l'en-tête
                 obwpSetBlockHidden(blockInstance, !blockInstance.hidden);
             });
+            // Copier (à coller sur une autre page, depuis « Ajouter un bloc ») et enregistrer comme modèle,
+            // dans l'en-tête au survol comme l'œil (la colonne d'actions allongerait les blocs repliés)
+            const copyBtn = obwpActionButton('obwp-header-action obwp-copy-btn', 'clipboard', 'Copier ce bloc (à coller sur cette page ou une autre)', (e) => {
+                e.stopPropagation();
+                obwpCopyBlock(blockInstance);
+            });
+            const templateBtn = obwpActionButton('obwp-header-action obwp-template-btn', 'star-empty', 'Enregistrer comme modèle', (e) => {
+                e.stopPropagation();
+                obwpSaveAsTemplate(blockInstance);
+            });
             // Avant la flèche de repli si elle est déjà là
             const toggle = header.querySelector(':scope > .obwp-accordion-toggle');
-            if (toggle) toggle.before(visibilityBtn);
-            else header.appendChild(visibilityBtn);
+            if (toggle) toggle.before(copyBtn, templateBtn, visibilityBtn);
+            else header.append(copyBtn, templateBtn, visibilityBtn);
             obwpSetBlockHidden(blockInstance, blockInstance.hidden, false); // icône et libellé du bouton
         }
     }
@@ -3390,7 +3859,7 @@ function renderBlock(blockInstance) {
 }
 
 addBlockBtn.addEventListener('click', () => {
-    openBlockPicker(type => revealBlock(addBlock(pageRoot, type)));
+    openBlockPicker(obwpPickHandler(pageRoot));
 });
 
 //=============================================================================================================================================================
@@ -3426,7 +3895,7 @@ function containerBlock(blockInstance) {
     }
 
     containerAddBtn.addEventListener('click', () => {
-        openBlockPicker(type => revealBlock(addBlock(blockInstance, type)), blockInstance.displayName);
+        openBlockPicker(obwpPickHandler(blockInstance), blockInstance.displayName);
     })
 }
 

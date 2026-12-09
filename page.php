@@ -65,7 +65,7 @@ function collect_blocks_css($blocks) {
         if (!empty($block['hidden'])) continue; // bloc masqué : ni lui ni ses enfants
         // Onglet Style (espacements, arrondi), avant le CSS perso pour qu'il garde le dernier mot
         $all_css .= obwp_block_style_css($block);
-        if (($block['type'] ?? '') === 'container') $all_css .= obwp_bg_css($block);
+        if (($block['type'] ?? '') === 'container') $all_css .= obwp_bg_css($block) . obwp_container_align_css($block);
         if (!empty($block['values']['custom_css'])) {
             $id = $block['id'];
             $css = str_replace('##', '#' . $id, $block['values']['custom_css']);

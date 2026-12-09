@@ -45,7 +45,7 @@ function obwp_style_schema(): array {
 
 // Noms réservés dans "base" : un gap de config.json ne peut pas les prendre
 function obwp_style_reserved_names(): array {
-    return array_merge(array_keys(obwp_style_schema()), ['shadow', 'width', 'content_width']);
+    return array_merge(array_keys(obwp_style_schema()), ['shadow', 'width', 'content_width', 'text_align']);
 }
 
 // Dégradé linéaire : angle (deg) + couleurs (2 à 20), position en % facultative
@@ -228,6 +228,7 @@ function obwp_sanitize_block_style($style): array {
             }
             $out[$group] = $values;
         }
+        if (in_array($style[$breakpoint]['text_align'] ?? '', ['left', 'center', 'right', 'justify'], true)) $out['text_align'] = $style[$breakpoint]['text_align'];
         if ($width = obwp_sanitize_style_width($style[$breakpoint]['width'] ?? null, true)) $out['width'] = $width;
         if ($width = obwp_sanitize_style_width($style[$breakpoint]['content_width'] ?? null, false)) $out['content_width'] = $width;
         if ($shadow = obwp_sanitize_shadow($style[$breakpoint]['shadow'] ?? null)) $out['shadow'] = $shadow;
@@ -252,7 +253,9 @@ function obwp_sanitize_blocks_style(array $blocks): array {
     foreach ($blocks as $i => $block) {
         if (!is_array($block)) continue;
         if (isset($block['values']) && is_array($block['values'])) {
-            foreach (['style' => 'obwp_sanitize_block_style', 'bg' => 'obwp_sanitize_block_bg'] as $key => $sanitize) {
+            $sanitizers = ['style' => 'obwp_sanitize_block_style', 'bg' => 'obwp_sanitize_block_bg'];
+            if (($block['type'] ?? '') === 'container') $sanitizers['align'] = 'obwp_sanitize_container_align';
+            foreach ($sanitizers as $key => $sanitize) {
                 if (!array_key_exists($key, $block['values'])) continue;
                 $clean = $sanitize($block['values'][$key]);
                 if ($clean) {
@@ -397,6 +400,7 @@ function obwp_block_style_css(array $block): string {
         $mobile[] = $root . '.contained{max-width:min(' . $value . ',92vw)}';
     }
     $declarations = array_merge($declarations, obwp_style_declarations($style['base']));
+    if (!empty($style['base']['text_align'])) $declarations[] = 'text-align:' . $style['base']['text_align'];
     // Marge interne, bordure ou largeur réglées : elles se comptent dans la largeur du bloc (sinon un conteneur
     // de 1200 px avec 120 px de marge interne de chaque côté ferait 1440 px au lieu de rapprocher son contenu)
     if (!empty($style['base']['padding']) || !empty($style['base']['border']) || !empty($style['base']['width'])) {
@@ -661,6 +665,49 @@ function obwp_bg_css(array $block): string {
         $d = $duration . 'ms';
         $css .= $layer . '{transition:background-color ' . $d . '}' . $layer . '::before{transition:background ' . $d . ',box-shadow ' . $d . '}'
             . $layer . '>.obwp-bg__img{transition:transform ' . $d . ',filter ' . $d . "}\n";
+    }
+    return $css;
+}
+
+
+// ================================
+//      ALIGNEMENT DES BLOCS D'UN CONTENEUR (values.align)
+// ================================
+// "align": { "h": "center", "v": "end" } : start / center / end, chaque axe facultatif (vide = thème).
+// Droit « Mise en page des conteneurs » (obwp_get_layout_fields()). Suit la disposition : en colonne (verticale),
+// l'horizontal est align-items et le vertical justify-content ; côte à côte (horizontale), l'inverse.
+function obwp_sanitize_container_align($align): array {
+    if (!is_array($align)) return [];
+    $clean = [];
+    foreach (['h', 'v'] as $axis) {
+        if (in_array($align[$axis] ?? '', ['start', 'center', 'end'], true)) $clean[$axis] = $align[$axis];
+    }
+    return $clean;
+}
+
+function obwp_container_align_css(array $block): string {
+    if (empty($block['id']) || !is_string($block['id'])) return '';
+    $align = obwp_sanitize_container_align($block['values']['align'] ?? null);
+    if (!$align) return '';
+    $root = '#' . preg_replace('/[^A-Za-z0-9_-]/', '', $block['id']);
+    $flex = ['start' => 'flex-start', 'center' => 'center', 'end' => 'flex-end'];
+    $rules = function (bool $row) use ($align, $flex) {
+        $out = [];
+        if (isset($align['h'])) $out[] = ($row ? 'justify-content:' : 'align-items:') . $flex[$align['h']];
+        if (isset($align['v'])) $out[] = ($row ? 'align-items:' : 'justify-content:') . $flex[$align['v']];
+        return implode(';', $out);
+    };
+    $row = ($block['values']['layout'] ?? '') === 'horizontal';
+    $css = $root . '{' . $rules($row) . "}\n";
+    if ($row) {
+        // Côte à côte, les blocs prennent chacun une part égale avec margin:auto (style.css), ce qui annulerait
+        // l'alignement : on retire ces marges, et la part égale si un alignement horizontal est choisi.
+        // :where() garde la priorité aux réglages propres de chaque bloc.
+        $children = ['margin-top:0', 'margin-bottom:0'];
+        if (isset($align['h'])) array_push($children, 'margin-left:0', 'margin-right:0', 'flex:0 1 auto');
+        $css .= $root . '>:where(.block, .container){' . implode(';', $children) . "}\n";
+        // Sous 1050 px, les blocs passent en colonne (style.css) : les axes s'inversent
+        $css .= '@media (max-width:1050px){' . $root . '{' . $rules(false) . "}}\n";
     }
     return $css;
 }

@@ -411,33 +411,38 @@ function render_theme_options() {
 /**
  * Onglets de l'écran OBWP. Un module ou un thème enfant ajoute le sien avec :
  * add_filter('obwp_admin_tabs', function($tabs) {
- *     $tabs['agenda'] = ['label' => 'Agenda', 'capability' => 'manage_options', 'file' => __DIR__ . '/admin/agenda.php'];
- *     return $tabs; // 'callback' => 'ma_fonction' est accepté à la place de 'file'
+ *     $tabs['agenda'] = ['label' => 'Agenda', 'icon' => 'calendar-alt', 'capability' => 'manage_options', 'file' => __DIR__ . '/admin/agenda.php'];
+ *     return $tabs; // 'callback' => 'ma_fonction' est accepté à la place de 'file' ; 'icon' = dashicon sans « dashicons- » (facultatif)
  * });
  */
 function obwp_get_admin_tabs() {
     $tabs = [
         'general' => [
+            'icon'       => 'admin-generic',
             'label'      => 'Général',
             'capability' => 'manage_options',
             'file'       => get_template_directory() . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'admin-option-page.php',
         ],
         'updates' => [
+            'icon'       => 'update',
             'label'      => 'Mises à jour',
             'capability' => 'manage_options',
             'file'       => get_template_directory() . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'admin-tab-updates.php',
         ],
         'contact' => [
+            'icon'       => 'email-alt',
             'label'      => 'Contact',
             'capability' => 'manage_options',
             'file'       => get_template_directory() . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'admin-tab-contact.php',
         ],
         'roles' => [
+            'icon'       => 'groups',
             'label'      => 'Droits',
             'capability' => 'manage_options',
             'file'       => get_template_directory() . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'admin-tab-roles.php',
         ],
         'colors' => [
+            'icon'       => 'art',
             'label'      => 'Couleurs',
             'capability' => 'manage_options',
             'file'       => get_template_directory() . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'admin-tab-colors.php',
@@ -897,7 +902,7 @@ function obwp_index_blocks_by_id(array $blocks, array &$index = []): array {
 // Filtrable pour un bloc de thème enfant.
 function obwp_get_layout_fields(): array {
     return apply_filters('obwp_layout_fields', [
-        'container' => ['layout', 'full-width', 'bg'],
+        'container' => ['layout', 'full-width', 'bg', 'align'],
     ]);
 }
 

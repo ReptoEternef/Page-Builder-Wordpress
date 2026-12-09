@@ -19,7 +19,7 @@ if (!isset($tabs[$active_tab])) {
             <a
                 href="<?= esc_url(admin_url('admin.php?page=obwp-theme-options&tab=' . $slug)) ?>"
                 class="nav-tab <?= $slug === $active_tab ? 'nav-tab-active' : '' ?>"
-            ><?= esc_html($tab['label'] ?? $slug) ?></a>
+            ><?php if (!empty($tab['icon'])) : ?><span class="dashicons dashicons-<?= esc_attr($tab['icon']) ?> obwp-tab-icon" aria-hidden="true"></span><?php endif; ?><?= esc_html($tab['label'] ?? $slug) ?></a>
         <?php endforeach; ?>
     </nav>
 

@@ -2228,6 +2228,18 @@ html.obwp-dark #_page_blocks .obwp-swatch.is-active {
     flex: 0 1 220px;
 }
 
+/* Section Alignement (obwpBuildAlignControls()) */
+.obwp-align-controls {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+}
+.obwp-choice .obwp-segmented button {
+    display: inline-flex;
+    align-items: center;
+    min-height: 30px;
+}
+
 /* Ombre (obwpBuildShadowControl()) */
 .obwp-shadow-control,
 .obwp-shadow-options {
@@ -2287,4 +2299,13 @@ html.obwp-dark #_page_blocks .obwp-style-control--custom_css .CodeMirror-cursor 
 }
 html.obwp-dark #_page_blocks .obwp-style-control--custom_css .CodeMirror-selected {
     background: #3c434a;
+}
+
+/* Icônes des onglets d'Options du thème (clé 'icon' de obwp_get_admin_tabs()) */
+.nav-tab .obwp-tab-icon {
+    width: 16px;
+    height: 16px;
+    font-size: 16px;
+    margin-right: 0.35rem;
+    vertical-align: -3px;
 }

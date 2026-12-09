@@ -2495,6 +2495,12 @@ function obwpStyleSections(block) {
     const widths = styleAllowed ? (block.type === 'container' ? ['width', 'content_width'] : ['width']) : [];
     const widthFields = has('full-width') ? ['full-width'] : [];
     if (widthFields.length || widths.length) sections.push({ key: 'width', label: 'Largeur', fields: widthFields, widths });
+    // Alignement : des blocs dans le conteneur (values.align, droit « Mise en page des conteneurs »)
+    // et du texte de chaque bloc (values.style.base.text_align, « Options avancées »)
+    const alignContainer = block.type === 'container' && canContainerLayout;
+    if (alignContainer || styleAllowed) {
+        sections.push({ key: 'align', label: 'Alignement', fields: [], alignContainer, alignText: styleAllowed });
+    }
     if (styleAllowed) {
         sections.push({ key: 'spacing', label: 'Espacements', fields: [], boxes: [
             { group: 'margin', label: 'Marge externe', keys: ['top', 'right', 'bottom', 'left'],
@@ -2531,6 +2537,8 @@ function obwpStyleHasValues(block) {
         style[state] && typeof style[state] === 'object' && Object.keys(style[state]).length)) return true;
     const bg = block.values?.bg;
     if (bg && typeof bg === 'object' && !Array.isArray(bg) && Object.keys(bg).length) return true;
+    const align = block.values?.align;
+    if (block.type === 'container' && align && typeof align === 'object' && !Array.isArray(align) && Object.keys(align).length) return true;
     return (block.styleSections || []).some(section => section.fields.some(name => {
         const value = readFieldValue(block.values?.[name], true);
         if (name === 'color_context') return !!value && value !== 'default';
@@ -3117,6 +3125,78 @@ function obwpBuildBorderColorControl(block, state) {
     return row;
 }
 
+// Choix en boutons groupés ('' = valeur du thème). options : [valeur, texte, dashicon facultatif]
+function obwpBuildChoice(labelText, options, current, onPick) {
+    const row = document.createElement('div');
+    row.className = 'obwp-style-control obwp-choice';
+    const title = document.createElement('span');
+    title.className = 'obwp-box-title';
+    title.textContent = labelText;
+    const group = document.createElement('div');
+    group.className = 'obwp-segmented';
+    const buttons = options.map(([value, text, icon]) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.dataset.value = value;
+        if (icon) {
+            btn.innerHTML = '<span class="dashicons dashicons-' + icon + '"></span>';
+            btn.title = text;
+            btn.setAttribute('aria-label', text);
+        } else {
+            btn.textContent = text;
+        }
+        btn.addEventListener('click', () => { sync(value); onPick(value); });
+        group.appendChild(btn);
+        return btn;
+    });
+    function sync(value) {
+        buttons.forEach(btn => btn.classList.toggle('is-active', btn.dataset.value === (value || '')));
+    }
+    sync(current);
+    row.append(title, group);
+    return row;
+}
+
+// Section Alignement : blocs dans le conteneur (values.align { h, v }) et texte du bloc (style.base.text_align)
+function obwpBuildAlignControls(block, section) {
+    const wrap = document.createElement('div');
+    wrap.className = 'obwp-align-controls';
+    const isObject = v => v && typeof v === 'object' && !Array.isArray(v);
+
+    if (section.alignContainer) {
+        const saved = isObject(block.values?.align) ? block.values.align : {};
+        const setAlign = (axis, value) => {
+            if (!block.values || Array.isArray(block.values)) block.values = {};
+            const align = isObject(block.values.align) ? { ...block.values.align } : {};
+            if (value) align[axis] = value;
+            else delete align[axis];
+            if (Object.keys(align).length) block.values.align = align;
+            else delete block.values.align;
+            const JSON = exportPageJSON();
+            refreshSideJSON(JSON);
+            obwpUpdateStyleTabDot(block);
+        };
+        wrap.appendChild(obwpBuildChoice('Blocs : horizontal',
+            [['', 'Par défaut'], ['start', 'Gauche'], ['center', 'Centre'], ['end', 'Droite']],
+            saved.h, value => setAlign('h', value)));
+        wrap.appendChild(obwpBuildChoice('Blocs : vertical',
+            [['', 'Par défaut'], ['start', 'Haut'], ['center', 'Centre'], ['end', 'Bas']],
+            saved.v, value => setAlign('v', value)));
+        const hint = document.createElement('p');
+        hint.className = 'obwp-style-hint';
+        hint.textContent = 'Place les blocs dans le conteneur. Côte à côte, un alignement horizontal rend à chaque bloc sa largeur naturelle au lieu d\'une part égale.';
+        wrap.appendChild(hint);
+    }
+    if (section.alignText) {
+        const saved = block.values?.style?.base?.text_align || '';
+        wrap.appendChild(obwpBuildChoice('Texte',
+            [['', 'Par défaut'], ['left', 'Gauche', 'editor-alignleft'], ['center', 'Centre', 'editor-aligncenter'],
+             ['right', 'Droite', 'editor-alignright'], ['justify', 'Justifié', 'editor-justify']],
+            saved, value => obwpSetStyleGroup(block, 'text_align', value || null)));
+    }
+    return wrap;
+}
+
 // Trait de la bordure (normal seulement) + sa couleur
 function obwpBuildBorderLineControl(block) {
     const wrap = document.createElement('div');
@@ -3648,6 +3728,7 @@ function obwpBuildStylePane(block) {
         });
 
         (section.widths || []).forEach(name => body.appendChild(obwpBuildWidthControl(block, name)));
+        if (section.alignContainer || section.alignText) body.appendChild(obwpBuildAlignControls(block, section));
         // Section avec bascule Normal / Survol : les réglages normaux vont dans le premier panneau
         let target = body;
         let hoverPane = null;

@@ -630,14 +630,53 @@ function load_child_then_parent(string $file, string $file_name) {
 
 $page_builder_script = '';
 
-// Mode sombre du page builder et de l'écran Options du thème (bouton dans chacun, choix commun mémorisé
-// dans le navigateur) : la classe est posée dès le <head> pour éviter un flash blanc au chargement
+// Mode sombre de tout l'admin (bouton dans la barre d'admin, dans le page builder et dans l'écran Options du thème,
+// choix commun mémorisé dans le navigateur) : la classe est posée dès le <head> pour éviter un flash blanc au chargement.
+// Pas dans l'éditeur de blocs (Gutenberg, éditeur de widgets), qui a sa propre interface.
+function obwp_admin_dark_available() {
+    $screen = function_exists('get_current_screen') ? get_current_screen() : null;
+    return !($screen && $screen->is_block_editor());
+}
+
 add_action('admin_head', function() {
-    global $pagenow, $post;
-    $is_builder = $pagenow === 'post.php' && $post && $post->post_type === 'page';
-    $is_obwp_screen = $pagenow === 'admin.php' && ($_GET['page'] ?? '') === 'obwp-theme-options';
-    if (!$is_builder && !$is_obwp_screen) return;
+    if (!obwp_admin_dark_available()) return;
     echo "<script>try{if(localStorage.getItem('obwp_builder_dark')==='1'){document.documentElement.classList.add('obwp-dark');}}catch(e){}</script>\n";
+});
+
+// Bouton lune / soleil dans la barre d'admin (icône choisie en CSS selon html.obwp-dark, voir admin.css)
+add_action('admin_bar_menu', function($bar) {
+    if (!is_admin() || !obwp_admin_dark_available()) return;
+    $moon = '<svg class="obwp-ab-moon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M20.5 14.6A8.5 8.5 0 0 1 9.4 3.5a8.5 8.5 0 1 0 11.1 11.1z"/></svg>';
+    $sun = '<svg class="obwp-ab-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.5" fill="currentColor"/><g stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></g></svg>';
+    $bar->add_node([
+        'id'     => 'obwp-dark-toggle',
+        'parent' => 'top-secondary',
+        'title'  => $moon . $sun . '<span class="screen-reader-text">Mode sombre</span>',
+        'href'   => '#',
+        'meta'   => ['title' => 'Mode sombre / clair'],
+    ]);
+}, 5);
+
+add_action('admin_footer', function() {
+    if (!obwp_admin_dark_available()) return;
+    ?>
+    <script>
+    (function () {
+        const link = document.querySelector('#wp-admin-bar-obwp-dark-toggle > .ab-item');
+        if (!link) return;
+        link.setAttribute('role', 'button');
+        link.addEventListener('click', (event) => {
+            event.preventDefault();
+            const dark = !document.documentElement.classList.contains('obwp-dark');
+            try { localStorage.setItem('obwp_builder_dark', dark ? '1' : '0'); } catch (e) {}
+            // Page builder : met aussi à jour son bouton et les zones d'écriture TinyMCE
+            if (typeof obwpApplyDarkMode === 'function') obwpApplyDarkMode(dark);
+            else document.documentElement.classList.toggle('obwp-dark', dark);
+            document.dispatchEvent(new CustomEvent('obwp-dark-change', { detail: { dark } }));
+        });
+    })();
+    </script>
+    <?php
 });
 
 add_action('admin_enqueue_scripts', function($hook) {

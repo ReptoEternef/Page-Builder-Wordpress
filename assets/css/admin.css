@@ -2377,3 +2377,415 @@ html.obwp-dark #_page_blocks .obwp-pane-style .is-overridden {
     margin-right: 0.35rem;
     vertical-align: -3px;
 }
+
+/* ========================================
+   MODE SOMBRE DE TOUT L'ADMIN WORDPRESS
+   Même classe html.obwp-dark et même choix que le page builder (bouton lune / soleil de la barre d'admin,
+   localStorage obwp_builder_dark), posée sur tous les écrans sauf l'éditeur de blocs (obwp_admin_dark_available()).
+   Règles génériques pour les écrans de WordPress : le builder et l'écran Options OBWP gardent leurs règles
+   (plus haut, plus précises). Les écrans des plugins ne sont couverts que par ces règles génériques.
+   ======================================== */
+
+/* Bouton de la barre d'admin : lune en mode clair, soleil en mode sombre */
+#wpadminbar #wp-admin-bar-obwp-dark-toggle svg {
+    display: inline-block;
+    width: 18px;
+    height: 18px;
+    vertical-align: middle;
+    position: relative;
+    top: -1px;
+}
+#wpadminbar #wp-admin-bar-obwp-dark-toggle .obwp-ab-sun,
+html.obwp-dark #wpadminbar #wp-admin-bar-obwp-dark-toggle .obwp-ab-moon {
+    display: none;
+}
+html.obwp-dark #wpadminbar #wp-admin-bar-obwp-dark-toggle .obwp-ab-sun {
+    display: inline-block;
+}
+
+html.obwp-dark,
+html.obwp-dark body.wp-admin {
+    color-scheme: dark; /* contrôles natifs (listes, cases, barres de défilement) en sombre */
+    --obwp-bg: #1d2327;
+    --obwp-surface: #2c3338;
+    --obwp-surface-2: #3c434a;
+    --obwp-border: #50575e;
+    --obwp-text: #f0f0f1;
+    --obwp-muted: #a7aaad;
+    --obwp-accent: #72aee6;
+    background: var(--obwp-bg);
+    color: var(--obwp-text);
+}
+
+/* Textes */
+html.obwp-dark body.wp-admin h1,
+html.obwp-dark body.wp-admin h2,
+html.obwp-dark body.wp-admin h3,
+html.obwp-dark body.wp-admin h4,
+html.obwp-dark body.wp-admin h5,
+html.obwp-dark body.wp-admin h6,
+html.obwp-dark .form-table th,
+html.obwp-dark .form-wrap label,
+html.obwp-dark .widefat th,
+html.obwp-dark .widefat td,
+html.obwp-dark .widefat thead td,
+html.obwp-dark .widefat tfoot td,
+html.obwp-dark .widefat td p,
+html.obwp-dark .postbox .hndle,
+html.obwp-dark .stuffbox .hndle,
+html.obwp-dark .subsubsub a.current,
+html.obwp-dark .wp-list-table .column-title strong,
+html.obwp-dark #dashboard-widgets .postbox h3,
+html.obwp-dark #dashboard-widgets .postbox h4 {
+    color: var(--obwp-text);
+}
+html.obwp-dark .description,
+html.obwp-dark p.description,
+html.obwp-dark .form-wrap p,
+html.obwp-dark .howto,
+html.obwp-dark .subsubsub,
+html.obwp-dark .subsubsub .count,
+html.obwp-dark .post-com-count-wrapper,
+html.obwp-dark .tablenav .displaying-num,
+html.obwp-dark .row-actions,
+html.obwp-dark #edit-slug-box,
+html.obwp-dark .wp-list-table .post-state,
+html.obwp-dark #wpfooter,
+html.obwp-dark #wpfooter a {
+    color: var(--obwp-muted);
+}
+html.obwp-dark a {
+    color: var(--obwp-accent);
+}
+html.obwp-dark a:hover,
+html.obwp-dark a:active {
+    color: #9ec2e6;
+}
+html.obwp-dark code,
+html.obwp-dark kbd {
+    background: rgba(255, 255, 255, 0.1);
+    color: var(--obwp-text);
+}
+html.obwp-dark hr {
+    border-color: var(--obwp-border);
+}
+
+/* Boîtes, cartes et métaboxes */
+html.obwp-dark .postbox,
+html.obwp-dark .stuffbox,
+html.obwp-dark .card,
+html.obwp-dark .wp-filter,
+html.obwp-dark .plugin-card,
+html.obwp-dark .health-check-accordion,
+html.obwp-dark .health-check-body .health-check-accordion-trigger,
+html.obwp-dark .accordion-section-title,
+html.obwp-dark .accordion-section-content,
+html.obwp-dark .menu-item-settings,
+html.obwp-dark .wp-pointer-content {
+    background: var(--obwp-surface);
+    border-color: var(--obwp-border);
+    color: var(--obwp-text);
+}
+html.obwp-dark .postbox-header,
+html.obwp-dark .postbox .hndle,
+html.obwp-dark .stuffbox .hndle,
+html.obwp-dark .plugin-card-bottom,
+html.obwp-dark .misc-pub-section,
+html.obwp-dark #nav-menu-header,
+html.obwp-dark #nav-menu-footer {
+    border-color: var(--obwp-border);
+}
+html.obwp-dark .plugin-card-bottom,
+html.obwp-dark #major-publishing-actions,
+html.obwp-dark #nav-menu-header,
+html.obwp-dark #nav-menu-footer,
+html.obwp-dark .menu-item-handle,
+html.obwp-dark .health-check-header,
+html.obwp-dark .privacy-settings-header {
+    background: var(--obwp-surface-2);
+    border-color: var(--obwp-border);
+    color: var(--obwp-text);
+}
+html.obwp-dark .handle-actions button,
+html.obwp-dark .handle-actions .toggle-indicator::before,
+html.obwp-dark .accordion-section-title::after {
+    color: var(--obwp-muted);
+}
+
+/* Tableaux (listes de pages, articles, utilisateurs, extensions…) */
+html.obwp-dark .widefat,
+html.obwp-dark .wp-list-table,
+html.obwp-dark .plugins tr,
+html.obwp-dark .plugins td,
+html.obwp-dark .plugins th {
+    background-color: var(--obwp-surface);
+    border-color: var(--obwp-border);
+}
+html.obwp-dark .widefat thead th,
+html.obwp-dark .widefat thead td,
+html.obwp-dark .widefat tfoot th,
+html.obwp-dark .widefat tfoot td,
+html.obwp-dark .widefat td,
+html.obwp-dark .widefat th,
+html.obwp-dark .plugins .plugin-update-tr .plugin-update {
+    border-color: var(--obwp-border);
+}
+html.obwp-dark .striped > tbody > :nth-child(odd),
+html.obwp-dark ul.striped > :nth-child(odd),
+html.obwp-dark .alternate {
+    background-color: #262d32;
+}
+html.obwp-dark .plugins .active td,
+html.obwp-dark .plugins .active th {
+    background-color: #263340;
+}
+html.obwp-dark .wp-list-table .unapproved td,
+html.obwp-dark .wp-list-table .unapproved th {
+    background-color: #3a3524;
+}
+
+/* Champs */
+html.obwp-dark input:not([type="checkbox"]):not([type="radio"]):not([type="submit"]):not([type="button"]):not([type="color"]):not([type="range"]),
+html.obwp-dark select,
+html.obwp-dark textarea,
+html.obwp-dark #titlediv #title {
+    background-color: var(--obwp-bg);
+    color: var(--obwp-text);
+    border-color: var(--obwp-border);
+}
+html.obwp-dark select {
+    /* flèche de WordPress, en clair */
+    background-image: url("data:image/svg+xml;charset=US-ASCII,%3Csvg%20width%3D%2220%22%20height%3D%2220%22%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%3E%3Cpath%20d%3D%22M5%206l5%205%205-5%202%201-7%207-7-7%202-1z%22%20fill%3D%22%23a7aaad%22%2F%3E%3C%2Fsvg%3E");
+}
+html.obwp-dark select[multiple] {
+    background-image: none;
+}
+html.obwp-dark input[type="checkbox"],
+html.obwp-dark input[type="radio"] {
+    background-color: var(--obwp-bg);
+    border-color: #8c8f94;
+}
+html.obwp-dark input[readonly],
+html.obwp-dark input:disabled,
+html.obwp-dark select:disabled,
+html.obwp-dark textarea[readonly],
+html.obwp-dark textarea:disabled {
+    background-color: var(--obwp-surface-2);
+    color: var(--obwp-muted);
+}
+html.obwp-dark input::placeholder,
+html.obwp-dark textarea::placeholder {
+    color: #8c8f94;
+}
+
+/* Boutons secondaires (les boutons principaux et la confirmation des modales du builder gardent leur couleur) */
+html.obwp-dark .wp-core-ui .button:not(.button-primary, .obwp-dialog-confirm),
+html.obwp-dark .wrap .page-title-action,
+html.obwp-dark .wrap .add-new-h2 {
+    background: var(--obwp-surface-2);
+    border-color: var(--obwp-border);
+    color: var(--obwp-text);
+}
+html.obwp-dark .wp-core-ui .button:not(.button-primary, .obwp-dialog-confirm):hover,
+html.obwp-dark .wp-core-ui .button:not(.button-primary, .obwp-dialog-confirm):focus,
+html.obwp-dark .wrap .page-title-action:hover,
+html.obwp-dark .wrap .add-new-h2:hover {
+    background: #464e56;
+    border-color: #8c8f94;
+    color: var(--obwp-text);
+}
+html.obwp-dark .wp-core-ui .button:not(.button-primary, .obwp-dialog-confirm):disabled,
+html.obwp-dark .wp-core-ui .button:not(.button-primary, .obwp-dialog-confirm).disabled,
+html.obwp-dark .wp-core-ui .button:not(.button-primary, .obwp-dialog-confirm)[disabled] {
+    background: var(--obwp-surface);
+    border-color: var(--obwp-border);
+    color: #787c82;
+}
+html.obwp-dark .wp-core-ui .button-link {
+    color: var(--obwp-accent);
+}
+
+/* Onglets */
+html.obwp-dark .nav-tab-wrapper,
+html.obwp-dark .wrap h2.nav-tab-wrapper {
+    border-bottom-color: var(--obwp-border);
+}
+html.obwp-dark .nav-tab {
+    background: var(--obwp-surface);
+    border-color: var(--obwp-border);
+    color: var(--obwp-muted);
+}
+html.obwp-dark .nav-tab:hover,
+html.obwp-dark .nav-tab:focus {
+    background: var(--obwp-surface-2);
+    color: var(--obwp-text);
+}
+html.obwp-dark .nav-tab-active,
+html.obwp-dark .nav-tab-active:hover,
+html.obwp-dark .nav-tab-active:focus {
+    background: var(--obwp-bg);
+    border-bottom-color: var(--obwp-bg);
+    color: var(--obwp-text);
+}
+
+/* Notices */
+html.obwp-dark .notice,
+html.obwp-dark div.updated,
+html.obwp-dark div.error,
+html.obwp-dark .update-nag {
+    background: var(--obwp-surface);
+    color: var(--obwp-text);
+}
+
+/* Options de l'écran et Aide (onglets en haut à droite) */
+html.obwp-dark #screen-meta,
+html.obwp-dark #screen-meta-links .show-settings {
+    background: var(--obwp-surface);
+    border-color: var(--obwp-border);
+    color: var(--obwp-muted);
+}
+html.obwp-dark #screen-meta-links .show-settings:hover,
+html.obwp-dark #screen-meta-links .show-settings:focus {
+    color: var(--obwp-text);
+}
+html.obwp-dark #contextual-help-back,
+html.obwp-dark #contextual-help-columns .contextual-help-tabs .active {
+    background: var(--obwp-surface-2);
+    border-color: var(--obwp-border);
+}
+
+/* Éditeur classique (hors page builder) : barres d'outils et onglets Visuel / Texte */
+html.obwp-dark .wp-editor-container,
+html.obwp-dark .quicktags-toolbar,
+html.obwp-dark .wp-switch-editor,
+html.obwp-dark .html-active .switch-html,
+html.obwp-dark .tmce-active .switch-tmce,
+html.obwp-dark #post-status-info {
+    background: var(--obwp-surface-2);
+    border-color: var(--obwp-border);
+    color: var(--obwp-text);
+}
+
+/* Thèmes */
+html.obwp-dark .theme-browser .theme {
+    border-color: var(--obwp-border);
+}
+html.obwp-dark .theme-browser .theme .theme-name {
+    background: var(--obwp-surface);
+    color: var(--obwp-text);
+}
+html.obwp-dark .theme-browser .theme.add-new-theme a::after {
+    background: var(--obwp-surface);
+}
+
+/* Médiathèque et fenêtre d'ajout de média (aussi celle des images du page builder) */
+html.obwp-dark .media-modal-content,
+html.obwp-dark .media-frame-content,
+html.obwp-dark .media-frame-title,
+html.obwp-dark .media-frame-router,
+html.obwp-dark .media-frame-menu,
+html.obwp-dark .media-menu,
+html.obwp-dark .media-frame-toolbar .media-toolbar,
+html.obwp-dark .attachments-browser .media-toolbar,
+html.obwp-dark .media-frame.mode-grid .media-toolbar,
+html.obwp-dark .uploader-inline {
+    background: var(--obwp-surface);
+    border-color: var(--obwp-border);
+    color: var(--obwp-text);
+}
+html.obwp-dark .media-frame.mode-grid .media-frame-content,
+html.obwp-dark .media-frame.mode-grid {
+    background: transparent;
+}
+html.obwp-dark .media-sidebar,
+html.obwp-dark .attachment-details,
+html.obwp-dark .edit-attachment-frame .attachment-info {
+    background: var(--obwp-surface-2);
+    border-color: var(--obwp-border);
+    color: var(--obwp-text);
+}
+html.obwp-dark .media-modal .media-frame-title h1,
+html.obwp-dark .media-router .media-menu-item,
+html.obwp-dark .media-menu > a,
+html.obwp-dark .media-sidebar h2,
+html.obwp-dark .attachment-details h2,
+html.obwp-dark .attachment-details .setting .name,
+html.obwp-dark .media-sidebar .setting .name,
+html.obwp-dark .attachment-info .filename,
+html.obwp-dark .media-modal-close,
+html.obwp-dark .edit-media-header .left,
+html.obwp-dark .edit-media-header .right {
+    color: var(--obwp-text);
+}
+html.obwp-dark .media-router .media-menu-item.active,
+html.obwp-dark .media-router .media-menu-item:hover {
+    color: var(--obwp-accent);
+}
+html.obwp-dark .attachment-info,
+html.obwp-dark .attachment-details .attachment-info,
+html.obwp-dark .media-frame-router,
+html.obwp-dark .media-frame-title {
+    border-color: var(--obwp-border);
+}
+html.obwp-dark .wp-core-ui .attachment-preview {
+    background: var(--obwp-surface-2);
+}
+
+/* Comparer les révisions */
+html.obwp-dark .revisions-meta,
+html.obwp-dark .revisions-diff,
+html.obwp-dark .revisions.pinned .revisions-controls,
+html.obwp-dark .revisions-tooltip,
+html.obwp-dark .revisions-tooltip-arrow > span,
+html.obwp-dark .revisions-tooltip .arrow::after,
+html.obwp-dark .arrow::after {
+    background-color: var(--obwp-surface);
+    border-color: var(--obwp-border);
+    color: var(--obwp-text);
+}
+html.obwp-dark .revisions-tickmarks {
+    background-color: var(--obwp-surface-2);
+}
+html.obwp-dark .revisions-tickmarks > div {
+    border-color: var(--obwp-border);
+}
+html.obwp-dark .revisions-controls .author-card .date,
+html.obwp-dark .revisions-meta .diff-title strong,
+html.obwp-dark .revisions .diff-title .author-card .author-info {
+    color: var(--obwp-muted);
+}
+html.obwp-dark table.diff td,
+html.obwp-dark table.diff th,
+html.obwp-dark .revisions-diff h3 {
+    color: var(--obwp-text);
+}
+html.obwp-dark table.diff .diff-deletedline {
+    background-color: rgba(214, 54, 56, 0.18);
+}
+html.obwp-dark table.diff .diff-deletedline del {
+    background-color: rgba(214, 54, 56, 0.45);
+}
+html.obwp-dark table.diff .diff-addedline {
+    background-color: rgba(0, 163, 42, 0.18);
+}
+html.obwp-dark table.diff .diff-addedline ins {
+    background-color: rgba(0, 163, 42, 0.45);
+}
+html.obwp-dark .wp-slider.ui-slider {
+    border-color: var(--obwp-border);
+}
+html.obwp-dark .wp-slider .ui-slider-handle,
+html.obwp-dark .wp-slider .ui-slider-handle:hover,
+html.obwp-dark .wp-slider .ui-slider-handle.ui-state-hover,
+html.obwp-dark .wp-slider .ui-slider-handle:active,
+html.obwp-dark .wp-slider .ui-slider-handle.ui-state-active,
+html.obwp-dark .wp-slider .ui-slider-handle:focus,
+html.obwp-dark .wp-slider .ui-slider-handle.ui-state-focus {
+    background: var(--obwp-surface-2);
+    border-color: #8c8f94;
+}
+html.obwp-dark .wp-slider .ui-slider-handle::before,
+html.obwp-dark .wp-slider .ui-slider-handle:hover::before,
+html.obwp-dark .wp-slider .ui-slider-handle.ui-state-hover::before {
+    color: var(--obwp-text);
+}

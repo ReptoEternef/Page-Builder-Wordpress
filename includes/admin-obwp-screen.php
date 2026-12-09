@@ -50,6 +50,7 @@ if (!isset($tabs[$active_tab])) {
         try { localStorage.setItem('obwp_builder_dark', dark ? '1' : '0'); } catch (e) {}
         render();
     });
+    document.addEventListener('obwp-dark-change', render); // bouton de la barre d'admin
     render();
 })();
 </script>
